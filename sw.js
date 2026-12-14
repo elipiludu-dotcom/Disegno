@@ -1,6 +1,6 @@
 // Service worker di Disegno: tiene una copia dell'app per usarla anche senza rete.
 // Prima prova la rete (così gli aggiornamenti arrivano subito), poi la copia salvata.
-const VERSIONE = "disegno-v1.0";
+const VERSIONE = "disegno-v1.1";
 const FILE = ["./", "index.html", "config.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", e => {

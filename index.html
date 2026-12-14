@@ -85,7 +85,7 @@ label.l{display:block;font-size:15px;font-weight:600;margin-bottom:8px}
 <script>
 "use strict";
 /* ===== Dati e impostazioni ===== */
-const VERSIONE = "1.0";
+const VERSIONE = "1.1";
 const CFG = window.DISEGNO_CONFIG || {};
 const CHIAVE_GUIDE = "disegno.guide.v1", CHIAVE_IMP = "disegno.impostazioni.v1";
 const MAX_GUIDE = 12;
@@ -260,7 +260,7 @@ async function analizza(b) {
   b.stato = "analisi"; b.errore = ""; disegna();
   try {
     const j = await chiamaServizio({ prompt: costruisciRichiesta(b.cols, b.rows), image: b.img.split(",")[1], mime: "image/jpeg" }, 75000);
-    if (!j.ok) throw Object.assign(new Error(j.error || "errore"), { codice: j.code });
+    if (!j.ok) throw Object.assign(new Error(j.error || "errore"), { codice: j.code || "SRV" });
     const ris = interpretaRisposta(j.text);
     if (ris.rifiutata) { b.stato = "rifiutata"; b.errore = ris.motivo; }
     else { b.analisi = ris.analisi; b.passi = ris.passi; b.stato = "pronta"; }
@@ -268,6 +268,7 @@ async function analizza(b) {
     b.stato = "errore";
     if (e.codice === "NOURL") b.errore = "Manca l'indirizzo del servizio. Aprilo da Impostazioni (ingranaggio nella home).";
     else if (e.codice === "QUOTA" || e.codice === "LIMITE") b.errore = "Il servizio gratuito è al limite per ora. Riprova tra qualche minuto (o domani).";
+    else if (e.codice === "SRV") b.errore = "Il servizio ha risposto con un errore: " + e.message;
     else if (e.name === "AbortError") b.errore = "Il servizio ci mette troppo. Riprova tra poco.";
     else if (e instanceof SyntaxError || /non valida|mancanti/.test(e.message)) b.errore = "Non sono riuscito a leggere la risposta. Riprova: a volte basta un secondo tentativo.";
     else b.errore = "Non riesco a raggiungere il servizio (" + e.message + "). Controlla la connessione e riprova.";
@@ -516,7 +517,7 @@ async function provaConnessione() {
   out.textContent = "Provo…";
   try {
     const j = await chiamaServizio({ action: "ping" }, 20000);
-    out.textContent = j.ok ? (j.chiave ? "Connessione riuscita: il servizio risponde e la chiave c'è." : "Il servizio risponde, ma manca la chiave GEMINI_KEY nelle proprietà dello script.") : "Il servizio ha risposto con un errore: " + (j.error || "");
+    out.textContent = j.ok ? (j.chiave ? "Connessione riuscita: il servizio risponde e la chiave c'è." + (j.modelli && j.modelli.length ? " Modelli disponibili: " + j.modelli.join(", ") + "." : " Non vedo modelli disponibili: controlla la chiave.") : "Il servizio risponde, ma manca la chiave GEMINI_KEY nelle proprietà dello script.") : "Il servizio ha risposto con un errore: " + (j.error || "");
   } catch (e) {
     out.textContent = e.codice === "NOURL" ? "Inserisci prima l'indirizzo del servizio." : "Non riesco a raggiungere il servizio. Controlla l'indirizzo e la connessione.";
   }

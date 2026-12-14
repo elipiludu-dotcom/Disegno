@@ -3,8 +3,9 @@
  * La chiave NON si scrive qui: va in "Proprietà dello script" con nome GEMINI_KEY.
  */
 
-// Modelli provati nell'ordine: se il primo non è disponibile si passa al successivo.
-const MODELLI = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+// Se l'elenco dei modelli non si riesce a leggere, si provano questi (in ordine).
+const MODELLI_DI_RISERVA = ['gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+const MAX_TENTATIVI = 6;
 
 // Massimo di richieste al giorno (protegge la quota gratuita).
 const LIMITE_GIORNALIERO = 150;
@@ -28,8 +29,9 @@ function doPost(e) {
     const richiesta = JSON.parse(e.postData.contents);
 
     if (richiesta.action === 'ping') {
-      const chiave = PropertiesService.getScriptProperties().getProperty('GEMINI_KEY');
-      return esci_({ ok: true, chiave: !!chiave });
+      const chiaveP = PropertiesService.getScriptProperties().getProperty('GEMINI_KEY');
+      if (!chiaveP) return esci_({ ok: true, chiave: false });
+      return esci_({ ok: true, chiave: true, modelli: modelli_(chiaveP).slice(0, MAX_TENTATIVI) });
     }
 
     if (!richiesta.prompt || !richiesta.image) {
@@ -56,12 +58,18 @@ function doPost(e) {
           { inline_data: { mime_type: richiesta.mime || 'image/jpeg', data: richiesta.image } }
         ]
       }],
-      generationConfig: { temperature: 0.4, responseMimeType: 'application/json', maxOutputTokens: 4096 }
+      generationConfig: { temperature: 0.4, responseMimeType: 'application/json', maxOutputTokens: 16384 }
     };
 
-    let ultimoCodice = 0;
-    for (let i = 0; i < MODELLI.length; i++) {
-      const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + MODELLI[i] + ':generateContent';
+    const cache = CacheService.getScriptCache();
+    let elenco = modelli_(chiave).slice(0, MAX_TENTATIVI);
+    const ultimo = cache.get('ultimo_modello');
+    if (ultimo) elenco = [ultimo].concat(elenco.filter(function (m) { return m !== ultimo; }));
+
+    const errori = [];
+    let c429 = false;
+    for (let i = 0; i < elenco.length; i++) {
+      const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + elenco[i] + ':generateContent';
       const risposta = UrlFetchApp.fetch(url, {
         method: 'post',
         contentType: 'application/json',
@@ -69,9 +77,9 @@ function doPost(e) {
         payload: JSON.stringify(corpo),
         muteHttpExceptions: true
       });
-      ultimoCodice = risposta.getResponseCode();
+      const codice = risposta.getResponseCode();
 
-      if (ultimoCodice === 200) {
+      if (codice === 200) {
         const dati = JSON.parse(risposta.getContentText());
         if (dati.promptFeedback && dati.promptFeedback.blockReason) {
           return esci_({ ok: true, text: JSON.stringify({ refused: true, reason: 'Immagine non adatta.' }) });
@@ -79,19 +87,55 @@ function doPost(e) {
         const parti = dati.candidates && dati.candidates[0] && dati.candidates[0].content && dati.candidates[0].content.parts;
         const testo = parti ? parti.map(function (p) { return p.text || ''; }).join('') : '';
         if (!testo) {
-          return esci_({ ok: false, error: 'Risposta vuota dal servizio.' });
+          errori.push(elenco[i] + ': risposta vuota');
+          continue;
         }
-        return esci_({ ok: true, text: testo, modello: MODELLI[i] });
+        cache.put('ultimo_modello', elenco[i], 21600);
+        return esci_({ ok: true, text: testo, modello: elenco[i] });
       }
-      if (ultimoCodice === 429) {
-        return esci_({ ok: false, code: 'QUOTA', error: 'Troppe richieste, riprova tra poco.' });
-      }
-      // 404 o altro errore: prova il modello successivo
+      if (codice === 429) c429 = true;
+      errori.push(elenco[i] + ': ' + codice);
+      // 404, 403, 429 o altro: si prova il modello successivo
     }
-    return esci_({ ok: false, error: 'Servizio non disponibile (codice ' + ultimoCodice + ').' });
+    if (c429) {
+      return esci_({ ok: false, code: 'QUOTA', error: 'Troppe richieste, riprova tra poco. (' + errori.join('; ') + ')' });
+    }
+    return esci_({ ok: false, error: 'Nessun modello disponibile (' + errori.join('; ') + ').' });
   } catch (err) {
     return esci_({ ok: false, error: 'Errore: ' + err });
   }
+}
+
+// Legge dall'API l'elenco dei modelli Gemini "flash" stabili che accettano generateContent.
+function modelli_(chiave) {
+  const cache = CacheService.getScriptCache();
+  const salvato = cache.get('modelli');
+  if (salvato) return JSON.parse(salvato);
+  let elenco = [];
+  try {
+    const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {
+      headers: { 'x-goog-api-key': chiave },
+      muteHttpExceptions: true
+    });
+    if (r.getResponseCode() === 200) {
+      const d = JSON.parse(r.getContentText());
+      elenco = (d.models || [])
+        .filter(function (m) { return (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0; })
+        .map(function (m) { return m.name.replace('models/', ''); })
+        .filter(function (n) { return /^gemini-\d+(\.\d+)?-flash(-lite)?$/.test(n); })
+        .sort(ordina_);
+    }
+  } catch (e) { /* si usa l'elenco di riserva */ }
+  if (!elenco.length) elenco = MODELLI_DI_RISERVA;
+  cache.put('modelli', JSON.stringify(elenco), 21600);
+  return elenco;
+}
+
+// Prima i modelli più recenti; a parità di versione, prima "flash" e poi "flash-lite".
+function ordina_(a, b) {
+  const va = parseFloat(a.split('-')[1]), vb = parseFloat(b.split('-')[1]);
+  if (va !== vb) return vb - va;
+  return (/lite/.test(a) ? 1 : 0) - (/lite/.test(b) ? 1 : 0);
 }
 
 function sottoLimite_() {
