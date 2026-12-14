@@ -85,7 +85,7 @@ label.l{display:block;font-size:15px;font-weight:600;margin-bottom:8px}
 <script>
 "use strict";
 /* ===== Dati e impostazioni ===== */
-const VERSIONE = "1.1";
+const VERSIONE = "1.2";
 const CFG = window.DISEGNO_CONFIG || {};
 const CHIAVE_GUIDE = "disegno.guide.v1", CHIAVE_IMP = "disegno.impostazioni.v1";
 const MAX_GUIDE = 12;
@@ -259,11 +259,11 @@ async function chiamaServizio(corpo, ms) {
 async function analizza(b) {
   b.stato = "analisi"; b.errore = ""; disegna();
   try {
-    const j = await chiamaServizio({ prompt: costruisciRichiesta(b.cols, b.rows), image: b.img.split(",")[1], mime: "image/jpeg" }, 75000);
+    const j = await chiamaServizio({ prompt: costruisciRichiesta(b.cols, b.rows), image: b.img.split(",")[1], mime: "image/jpeg" }, 150000);
     if (!j.ok) throw Object.assign(new Error(j.error || "errore"), { codice: j.code || "SRV" });
     const ris = interpretaRisposta(j.text);
     if (ris.rifiutata) { b.stato = "rifiutata"; b.errore = ris.motivo; }
-    else { b.analisi = ris.analisi; b.passi = ris.passi; b.stato = "pronta"; }
+    else { b.analisi = ris.analisi; b.passi = ris.passi; b.stato = "pronta"; b.info = (j.modello || "") + (j.ms ? ", " + Math.round(j.ms / 1000) + " s" : ""); }
   } catch (e) {
     b.stato = "errore";
     if (e.codice === "NOURL") b.errore = "Manca l'indirizzo del servizio. Aprilo da Impostazioni (ingranaggio nella home).";
@@ -382,7 +382,7 @@ function schermataCarica() {
   }
   let dx;
   if (b.stato === "vuota") dx = `<div class="avviso mid">Dopo aver scelto l'immagine la guardo e ti dico cosa ho riconosciuto. Poi scegli il foglio su cui disegni e parte la guida.</div>`;
-  else if (b.stato === "analisi") dx = `<div class="card" style="padding:28px;display:flex;align-items:center;gap:18px"><div class="spin"></div><div><div style="font-size:18px;font-weight:600">Sto guardando il disegno…</div><div class="mid" style="font-size:15px;margin-top:4px">Può volerci qualche secondo.</div></div></div>`;
+  else if (b.stato === "analisi") dx = `<div class="card" style="padding:28px;display:flex;align-items:center;gap:18px"><div class="spin"></div><div><div style="font-size:18px;font-weight:600">Sto guardando il disegno…</div><div class="mid" style="font-size:15px;margin-top:4px">Può volerci anche un minuto.</div></div></div>`;
   else if (b.stato === "errore") dx = `<div class="avviso">${esc(b.errore)}</div><button class="btn" data-act="riprova">Riprova</button>`;
   else if (b.stato === "rifiutata") dx = `<div class="avviso">Questa immagine non posso usarla per una guida${b.errore ? ": " + esc(b.errore.replace(/[.\s]+$/, "")) + "." : "."} Prova con un disegno, un fumetto o un'illustrazione.</div><button class="btn" data-act="galleria">Scegli un'altra immagine</button>`;
   else {
@@ -399,7 +399,8 @@ function schermataCarica() {
     <div class="seg"><button class="${b.foglio === "a4v" ? "on" : ""}" data-act="foglio" data-v="a4v">A4 verticale</button><button class="${b.foglio === "blocco" ? "on" : ""}" data-act="foglio" data-v="blocco">Blocco</button><button class="${b.foglio === "altro" ? "on" : ""}" data-act="foglio" data-v="altro">Altro</button></div>
     ${b.foglio === "altro" ? `<div><label class="l" for="largAltro">Larghezza del disegno sul foglio (cm)</label><input class="campo" id="largAltro" inputmode="decimal" value="${esc(b.largAltro)}"></div>` : ""}
     <p class="mid" style="font-size:16px;line-height:1.5">La griglia ha ${b.cols} × ${b.rows} quadretti da ${num1(fo.cella)} cm: il disegno misura ${num1(fo.W)} × ${num1(fo.H)} cm${b.foglio === "altro" ? "" : " e sta nel foglio con i margini"}. La riporti sul foglio con la matita leggera.</p>
-    <button class="btn pieno grande" data-act="crea">Crea la guida${IC.avanti}</button>`;
+    <button class="btn pieno grande" data-act="crea">Crea la guida${IC.avanti}</button>
+    ${b.info ? `<div class="nota">Analisi: ${esc(b.info)}</div>` : ""}`;
   }
   return `<div class="screen">
     <div class="top"><button class="indietro" data-act="home">${IC.indietro}Indietro</button><span class="titolo">Nuova guida</span><span class="lato"></span></div>

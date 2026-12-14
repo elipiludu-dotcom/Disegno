@@ -4,8 +4,11 @@
  */
 
 // Se l'elenco dei modelli non si riesce a leggere, si provano questi (in ordine).
-const MODELLI_DI_RISERVA = ['gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+const MODELLI_DI_RISERVA = ['gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'];
 const MAX_TENTATIVI = 6;
+
+// Modelli provati per primi (gratuiti e di velocità media); poi gli altri disponibili, dal più recente.
+const PREFERITI = ['gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 
 // Massimo di richieste al giorno (protegge la quota gratuita).
 const LIMITE_GIORNALIERO = 150;
@@ -58,25 +61,24 @@ function doPost(e) {
           { inline_data: { mime_type: richiesta.mime || 'image/jpeg', data: richiesta.image } }
         ]
       }],
-      generationConfig: { temperature: 0.4, responseMimeType: 'application/json', maxOutputTokens: 16384 }
+      generationConfig: { temperature: 0.4, responseMimeType: 'application/json', maxOutputTokens: 8192 }
     };
 
     const cache = CacheService.getScriptCache();
     let elenco = modelli_(chiave).slice(0, MAX_TENTATIVI);
-    const ultimo = cache.get('ultimo_modello');
+    const ultimo = cache.get('ultimo_modello2');
     if (ultimo) elenco = [ultimo].concat(elenco.filter(function (m) { return m !== ultimo; }));
 
     const errori = [];
     let c429 = false;
     for (let i = 0; i < elenco.length; i++) {
       const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + elenco[i] + ':generateContent';
-      const risposta = UrlFetchApp.fetch(url, {
-        method: 'post',
-        contentType: 'application/json',
-        headers: { 'x-goog-api-key': chiave },
-        payload: JSON.stringify(corpo),
-        muteHttpExceptions: true
-      });
+      const inizio = new Date().getTime();
+      let risposta = invia_(url, corpo, chiave, true);
+      if (risposta.getResponseCode() === 400) {
+        // il modello non accetta l'impostazione "pensiero ridotto": si riprova senza
+        risposta = invia_(url, corpo, chiave, false);
+      }
       const codice = risposta.getResponseCode();
 
       if (codice === 200) {
@@ -90,8 +92,8 @@ function doPost(e) {
           errori.push(elenco[i] + ': risposta vuota');
           continue;
         }
-        cache.put('ultimo_modello', elenco[i], 21600);
-        return esci_({ ok: true, text: testo, modello: elenco[i] });
+        cache.put('ultimo_modello2', elenco[i], 21600);
+        return esci_({ ok: true, text: testo, modello: elenco[i], ms: new Date().getTime() - inizio });
       }
       if (codice === 429) c429 = true;
       errori.push(elenco[i] + ': ' + codice);
@@ -109,7 +111,7 @@ function doPost(e) {
 // Legge dall'API l'elenco dei modelli Gemini "flash" stabili che accettano generateContent.
 function modelli_(chiave) {
   const cache = CacheService.getScriptCache();
-  const salvato = cache.get('modelli');
+  const salvato = cache.get('modelli2');
   if (salvato) return JSON.parse(salvato);
   let elenco = [];
   try {
@@ -127,15 +129,29 @@ function modelli_(chiave) {
     }
   } catch (e) { /* si usa l'elenco di riserva */ }
   if (!elenco.length) elenco = MODELLI_DI_RISERVA;
-  cache.put('modelli', JSON.stringify(elenco), 21600);
+  cache.put('modelli2', JSON.stringify(elenco), 21600);
   return elenco;
 }
 
 // Prima i modelli più recenti; a parità di versione, prima "flash" e poi "flash-lite".
 function ordina_(a, b) {
+  const pa = PREFERITI.indexOf(a), pb = PREFERITI.indexOf(b);
+  if (pa >= 0 || pb >= 0) return (pa >= 0 ? pa : 99) - (pb >= 0 ? pb : 99);
   const va = parseFloat(a.split('-')[1]), vb = parseFloat(b.split('-')[1]);
   if (va !== vb) return vb - va;
   return (/lite/.test(a) ? 1 : 0) - (/lite/.test(b) ? 1 : 0);
+}
+
+function invia_(url, corpo, chiave, pensieroRidotto) {
+  const c = JSON.parse(JSON.stringify(corpo));
+  if (pensieroRidotto) c.generationConfig.thinkingConfig = { thinkingLevel: 'low' };
+  return UrlFetchApp.fetch(url, {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { 'x-goog-api-key': chiave },
+    payload: JSON.stringify(c),
+    muteHttpExceptions: true
+  });
 }
 
 function sottoLimite_() {
