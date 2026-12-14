@@ -85,7 +85,7 @@ label.l{display:block;font-size:15px;font-weight:600;margin-bottom:8px}
 <script>
 "use strict";
 /* ===== Dati e impostazioni ===== */
-const VERSIONE = "1.2";
+const VERSIONE = "1.3";
 const CFG = window.DISEGNO_CONFIG || {};
 const CHIAVE_GUIDE = "disegno.guide.v1", CHIAVE_IMP = "disegno.impostazioni.v1";
 const MAX_GUIDE = 12;
@@ -454,6 +454,7 @@ function schermataImpostazioni() {
       <div style="display:flex;gap:12px;flex-wrap:wrap"><button class="btn pieno" data-act="salvaimp">Salva</button><button class="btn" data-act="prova">Prova la connessione</button></div>
       <div id="esitoProva" class="nota" role="status"></div>
       <div class="nota">Versione ${VERSIONE}. Le guide e le immagini restano solo su questo tablet; l'immagine viene inviata al servizio IA solo quando crei una guida.</div>
+      <a class="btn" style="width:260px" href="prova.html">Prova di precisione</a>
       <button class="elimina" style="text-align:left;padding:0" data-act="cancellatutto">Cancella tutte le guide</button>
     </div></div></div>`;
 }

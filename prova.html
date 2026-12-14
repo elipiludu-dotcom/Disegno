@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F6F6F5">
+<title>Disegno - prova di precisione</title>
+<link rel="icon" href="icons/icon-192.png">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;background:#F6F6F5;color:#1B1B1B;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button{font-family:inherit;color:inherit;cursor:pointer}
+.top{height:72px;padding:0 40px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #DAD9D5}
+.top a{color:#1B1B1B;font-size:17px;font-weight:500;text-decoration:none;min-width:120px}
+.top .t{font-size:20px;font-weight:600}
+.main{display:flex;gap:40px;padding:32px 40px;align-items:flex-start;justify-content:center;flex-wrap:wrap}
+.vista{position:relative;background:#fff;border:1px solid #DAD9D5;border-radius:14px;overflow:hidden;line-height:0}
+.vista img,.vista svg{display:block;max-width:100%}
+.vista svg{position:absolute;left:0;top:0;width:100%;height:100%}
+.lat{width:380px;max-width:100%;display:flex;flex-direction:column;gap:14px}
+.btn{display:flex;align-items:center;justify-content:center;height:56px;padding:0 26px;border-radius:10px;border:1.5px solid #1B1B1B;background:transparent;font-size:17px;font-weight:600}
+.btn.pieno{background:#1B1B1B;color:#fff}
+.btn[disabled]{opacity:.35}
+.pill{height:44px;padding:0 18px;border-radius:22px;border:1.5px solid #1B1B1B;background:#fff;font-size:15px;font-weight:600}
+.pill.on{background:#1B1B1B;color:#fff}
+.pills{display:flex;gap:8px;flex-wrap:wrap}
+.nota{font-size:15px;line-height:1.45;color:#5C5C5C}
+.avviso{font-size:16px;line-height:1.45;padding:14px 16px;border:1.5px solid #1B1B1B;border-radius:10px;background:#fff}
+.ris{font-size:15px;line-height:1.6;background:#fff;border:1px solid #DAD9D5;border-radius:10px;padding:14px 16px}
+pre{white-space:pre-wrap;word-break:break-all;font-size:12px;margin:8px 0 0}
+input[type=file]{display:none}
+</style>
+</head>
+<body>
+<div class="top"><a href="index.html">&larr; Disegno</a><span class="t">Prova di precisione</span><span style="min-width:120px"></span></div>
+<div class="main">
+  <div class="vista" id="vista" style="width:560px"><div style="width:560px;height:420px;display:flex;align-items:center;justify-content:center;line-height:1.4;color:#8A8A86;font-size:17px">Scegli un'immagine con un volto</div></div>
+  <div class="lat" id="lat"></div>
+</div>
+<script src="config.js"></script>
+<script>
+"use strict";
+const CFG = window.DISEGNO_CONFIG || {};
+const leggi = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
+const urlProxy = () => ((leggi("disegno.impostazioni.v1", {}).proxyUrl) || CFG.PROXY_URL || "").trim();
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+let S = { img: null, w: 0, h: 0, stato: "vuota", dati: null, grezzo: "", errore: "", info: "", livelli: { cerchio: true, occhi: true, punti: true, immagine: true } };
+
+const PROMPT = [
+  "Guarda il volto principale nell'immagine (anche disegnato o manga). Devo costruirci sopra le linee guida di un disegno.",
+  "Dammi le posizioni dei punti MISURANDOLE SULL'IMMAGINE, con precisione.",
+  "Tutte le coordinate sono [y, x] normalizzate da 0 a 1000 (y dall'alto in basso, x da sinistra a destra, sull'immagine intera).",
+  '\"Sinistra\" e \"destra\" sono quelle di chi guarda l\'immagine, non del personaggio.',
+  "Rispondi SOLO con questo JSON:",
+  '{"c_e_un_volto":true,',
+  ' "vista":"frontale" oppure "tre_quarti" oppure "profilo" oppure "dall_alto_o_basso",',
+  ' "inclinazione_gradi": numero (0 = testa dritta; positivo = testa inclinata in senso orario vista da chi guarda),',
+  ' "cranio_alto":[y,x] (punto più alto della testa, escludendo i capelli voluminosi se riesci, altrimenti con i capelli),',
+  ' "mento":[y,x] (punta del mento),',
+  ' "faccia_sinistra":[y,x] (punto più a sinistra del viso, all\'altezza degli occhi, orecchio escluso),',
+  ' "faccia_destra":[y,x] (punto più a destra del viso, all\'altezza degli occhi, orecchio escluso),',
+  ' "occhio_sinistro":{"centro":[y,x],"riquadro":[ymin,xmin,ymax,xmax]},',
+  ' "occhio_destro":{"centro":[y,x],"riquadro":[ymin,xmin,ymax,xmax]},',
+  ' "naso":[y,x],',
+  ' "bocca":[y,x]}',
+  'Se non c\'è un volto: {"c_e_un_volto":false}. Il centro di un occhio è il centro dell\'iride/pupilla, o dell\'occhio intero se non si vede.'
+].join("\n");
+
+function punto(p) { return Array.isArray(p) && p.length === 2 && p.every(n => typeof n === "number" && n >= -50 && n <= 1050) ? { y: p[0], x: p[1] } : null; }
+function riquadro(r) { return Array.isArray(r) && r.length === 4 && r.every(n => typeof n === "number") ? { y0: r[0], x0: r[1], y1: r[2], x1: r[3] } : null; }
+
+function leggiRisposta(testo) {
+  let t = String(testo || "").trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+  const j = JSON.parse(t);
+  if (j.refused) return { rifiutata: j.reason || "" };
+  if (!j.c_e_un_volto) return { nessuno: true };
+  const d = {
+    vista: String(j.vista || ""), incl: Number(j.inclinazione_gradi) || 0,
+    alto: punto(j.cranio_alto), mento: punto(j.mento), sx: punto(j.faccia_sinistra), dx: punto(j.faccia_destra),
+    oSx: punto(j.occhio_sinistro && j.occhio_sinistro.centro), oDx: punto(j.occhio_destro && j.occhio_destro.centro),
+    bSx: riquadro(j.occhio_sinistro && j.occhio_sinistro.riquadro), bDx: riquadro(j.occhio_destro && j.occhio_destro.riquadro),
+    naso: punto(j.naso), bocca: punto(j.bocca)
+  };
+  if (!d.oSx || !d.oDx || !d.mento || !d.sx || !d.dx) throw new Error("punti mancanti");
+  return { d };
+}
+
+/* ===== Costruzione delle linee guida (tutto in pixel dell'immagine) ===== */
+function costruisci(d, W, H) {
+  const P = p => p && { x: p.x * W / 1000, y: p.y * H / 1000 };
+  const e1 = P(d.oSx), e2 = P(d.oDx), sx = P(d.sx), dx = P(d.dx), mento = P(d.mento), alto = P(d.alto);
+  const dist = Math.hypot(e2.x - e1.x, e2.y - e1.y) || 1;
+  const v = { x: (e2.x - e1.x) / dist, y: (e2.y - e1.y) / dist };      // direzione della linea degli occhi
+  const u = { x: -v.y, y: v.x };                                          // "giù" lungo il volto
+  if (u.y < 0) { u.x = -u.x; u.y = -u.y; }
+  const m = { x: (e1.x + e2.x) / 2, y: (e1.y + e2.y) / 2 };              // centro tra gli occhi
+  const largV = Math.abs((dx.x - sx.x) * v.x + (dx.y - sx.y) * v.y);     // larghezza del viso lungo la linea degli occhi
+  const r = largV / 2;
+  const c = { x: m.x - 0.55 * r * u.x, y: m.y - 0.55 * r * u.y };         // centro del cerchio: sopra gli occhi
+  // mento "da regola" (1 r sotto gli occhi) e mento trovato dall'IA
+  const mentoRegola = { x: m.x + r * u.x, y: m.y + r * u.y };
+  const ang = Math.atan2(v.y, v.x) * 180 / Math.PI;
+  // larghezza occhio dai riquadri (se ci sono), altrimenti 1/3 della distanza
+  const lar = b => b ? Math.abs(b.x1 - b.x0) * W / 1000 : null;
+  const wE = (lar(d.bSx) && lar(d.bDx)) ? (lar(d.bSx) + lar(d.bDx)) / 2 : dist / 3;
+  const hE = (d.bSx && d.bDx) ? (Math.abs(d.bSx.y1 - d.bSx.y0) + Math.abs(d.bDx.y1 - d.bDx.y0)) / 2 * H / 1000 : wE;
+  const spazio = dist - wE;
+  return { e1, e2, v, u, m, c, r, mento, mentoRegola, alto, sx, dx, ang, wE, hE, spazio, rapporto: spazio / wE, dist, naso: P(d.naso), bocca: P(d.bocca) };
+}
+
+function svgProva() {
+  const { w: W, h: H } = S;
+  const K = costruisci(S.dati, W, H), L = S.livelli;
+  const f = n => n.toFixed(1);
+  const lungo = Math.max(W, H);
+  let o = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">`;
+  const sw = Math.max(2, W / 260);
+  if (L.cerchio) {
+    // cerchio della testa
+    o += `<circle cx="${f(K.c.x)}" cy="${f(K.c.y)}" r="${f(K.r)}" fill="none" stroke="#2F6FE0" stroke-width="${sw}"/>`;
+    // asse verticale del volto: dal cerchio (poco sopra) fino al mento da regola
+    const a0 = { x: K.c.x - 1.15 * K.r * K.u.x, y: K.c.y - 1.15 * K.r * K.u.y };
+    const a1 = { x: K.m.x + 1.25 * K.r * K.u.x, y: K.m.y + 1.25 * K.r * K.u.y };
+    o += `<line x1="${f(a0.x)}" y1="${f(a0.y)}" x2="${f(a1.x)}" y2="${f(a1.y)}" stroke="#2F6FE0" stroke-width="${sw}"/>`;
+    // linea di base: dove il cerchio finisce, parallela agli occhi
+    const b = { x: K.c.x + K.r * K.u.x, y: K.c.y + K.r * K.u.y };
+    const ext = 1.5 * K.r;
+    o += `<line x1="${f(b.x - ext * K.v.x)}" y1="${f(b.y - ext * K.v.y)}" x2="${f(b.x + ext * K.v.x)}" y2="${f(b.y + ext * K.v.y)}" stroke="#2F6FE0" stroke-width="${sw}"/>`;
+    // mento da regola: piccolo trattino
+    o += `<circle cx="${f(K.mentoRegola.x)}" cy="${f(K.mentoRegola.y)}" r="${sw * 1.8}" fill="#2F6FE0"/>`;
+  }
+  if (L.occhi) {
+    const ext = 1.5 * K.r;
+    o += `<line x1="${f(K.m.x - ext * K.v.x)}" y1="${f(K.m.y - ext * K.v.y)}" x2="${f(K.m.x + ext * K.v.x)}" y2="${f(K.m.y + ext * K.v.y)}" stroke="#2F6FE0" stroke-width="${sw}"/>`;
+    // tre ovali uguali: occhio, spazio, occhio (come nel video)
+    const ov = (cx, cy) => `<ellipse cx="${f(cx)}" cy="${f(cy)}" rx="${f(K.wE / 2)}" ry="${f(K.hE / 2)}" transform="rotate(${f(K.ang)} ${f(cx)} ${f(cy)})" fill="none" stroke="#2F6FE0" stroke-width="${sw}"/>`;
+    o += ov(K.e1.x, K.e1.y) + ov(K.e2.x, K.e2.y) + ov(K.m.x, K.m.y);
+  }
+  if (L.punti) {
+    const pt = (p, col) => p ? `<circle cx="${f(p.x)}" cy="${f(p.y)}" r="${sw * 2.2}" fill="${col}" stroke="#fff" stroke-width="${sw * 0.6}"/>` : "";
+    o += pt(K.sx, "#D43B3B") + pt(K.dx, "#D43B3B") + pt(K.mento, "#D43B3B") + pt(K.alto, "#D43B3B") + pt(K.e1, "#D43B3B") + pt(K.e2, "#D43B3B") + pt(K.naso, "#E08A1E") + pt(K.bocca, "#E08A1E");
+  }
+  return o + "</svg>";
+}
+
+function riepilogo() {
+  const K = costruisci(S.dati, S.w, S.h);
+  const dm = Math.hypot(K.mento.x - K.mentoRegola.x, K.mento.y - K.mentoRegola.y) / K.r;
+  const ndm = dm < 0.2 ? "combacia" : dm < 0.45 ? "un po' fuori" : "lontano";
+  const sp = K.rapporto;
+  const nsp = sp > 0.7 && sp < 1.4 ? "come nel video (circa 1)" : sp <= 0.7 ? "occhi più vicini del solito" : "occhi più lontani del solito";
+  return `Vista: <b>${esc(S.dati.vista || "?")}</b>, inclinazione: <b>${Math.round(K.ang)}°</b> (letta dagli occhi)<br>` +
+    `Spazio tra gli occhi: <b>${sp.toFixed(2)}</b> occhi, ${nsp}<br>` +
+    `Mento trovato dall'IA e mento "da regola": <b>${ndm}</b> (distanza ${dm.toFixed(2)} raggi)<br>` +
+    `<span class="nota">Punti rossi: trovati dall'IA. Puntini arancio: naso e bocca. Blu: guide costruite dall'app.</span>`;
+}
+
+function disegna() {
+  const vista = document.getElementById("vista"), lat = document.getElementById("lat");
+  const pronta = S.stato === "pronta";
+  if (S.img) {
+    const L = S.livelli;
+    vista.style.width = Math.min(560, S.w) + "px";
+    vista.innerHTML = `<img src="${S.img}" width="${S.w}" height="${S.h}" style="${L.immagine ? "" : "visibility:hidden;"}" alt="">` + (pronta ? svgProva() : "");
+  }
+  let h = `<label class="btn pieno" for="f" style="cursor:pointer">${S.img ? "Cambia immagine" : "Scegli un'immagine"}</label><input type="file" id="f" accept="image/*">`;
+  if (S.img) h += `<button class="btn" data-a="analizza" ${S.stato === "analisi" ? "disabled" : ""}>${S.stato === "analisi" ? "Sto guardando il volto…" : (pronta ? "Rifai la prova" : "Trova testa e occhi")}</button>`;
+  if (S.stato === "errore") h += `<div class="avviso">${esc(S.errore)}</div>`;
+  if (pronta) {
+    h += `<div class="ris">${riepilogo()}</div>`;
+    h += `<div class="pills">` + [["cerchio", "Cerchio e assi"], ["occhi", "Occhi"], ["punti", "Punti dell'IA"], ["immagine", "Immagine"]].map(([k, n]) => `<button class="pill ${S.livelli[k] ? "on" : ""}" data-a="liv" data-k="${k}">${n}</button>`).join("") + `</div>`;
+    h += `<div class="nota">${esc(S.info)}</div><details><summary class="nota">Risposta grezza dell'IA</summary><pre>${esc(S.grezzo)}</pre></details>`;
+  }
+  if (!S.img) h += `<div class="nota">Questa pagina serve solo a verificare quanto l'IA gratuita trova bene testa e occhi. Non crea ancora i passi del disegno.</div>`;
+  lat.innerHTML = h;
+  const f = document.getElementById("f"); if (f) f.onchange = e => carica(e.target.files[0]);
+}
+
+async function carica(file) {
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  try {
+    const im = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    let w = im.naturalWidth, h = im.naturalHeight; const k = Math.min(1, 900 / Math.max(w, h));
+    w = Math.round(w * k); h = Math.round(h * k);
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(im, 0, 0, w, h);
+    S = Object.assign(S, { img: c.toDataURL("image/jpeg", 0.85), w, h, stato: "vuota", dati: null, errore: "" });
+  } catch (e) { S.stato = "errore"; S.errore = "Non riesco ad aprire questa immagine."; }
+  finally { URL.revokeObjectURL(url); }
+  disegna();
+}
+
+async function analizza() {
+  const url = urlProxy();
+  if (!url) { S.stato = "errore"; S.errore = "Manca l'indirizzo del servizio: inseriscilo in Impostazioni dell'app Disegno."; return disegna(); }
+  S.stato = "analisi"; S.errore = ""; disegna();
+  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 150000);
+  try {
+    const r = await fetch(url, { method: "POST", body: JSON.stringify({ prompt: PROMPT, image: S.img.split(",")[1], mime: "image/jpeg" }), signal: ctrl.signal });
+    const j = await r.json();
+    if (!j.ok) throw Object.assign(new Error(j.error || "errore"), { codice: j.code || "SRV" });
+    S.grezzo = j.text || "";
+    const ris = leggiRisposta(j.text);
+    if (ris.rifiutata !== undefined) { S.stato = "errore"; S.errore = "Questa immagine non posso usarla" + (ris.rifiutata ? ": " + ris.rifiutata : "."); }
+    else if (ris.nessuno) { S.stato = "errore"; S.errore = "L'IA non vede un volto in questa immagine."; }
+    else { S.dati = ris.d; S.stato = "pronta"; S.info = (j.modello || "") + (j.ms ? ", " + Math.round(j.ms / 1000) + " s" : ""); }
+  } catch (e) {
+    S.stato = "errore";
+    if (e.codice === "QUOTA" || e.codice === "LIMITE") S.errore = "Il servizio gratuito è al limite per ora. Riprova tra poco.";
+    else if (e.codice) S.errore = "Il servizio ha risposto con un errore: " + e.message;
+    else if (e.name === "AbortError") S.errore = "Il servizio ci mette troppo. Riprova.";
+    else if (e instanceof SyntaxError || /mancanti/.test(e.message)) S.errore = "Non sono riuscito a leggere la risposta dell'IA. Riprova.";
+    else S.errore = "Non riesco a raggiungere il servizio (" + e.message + ").";
+  } finally { clearTimeout(timer); }
+  disegna();
+}
+
+document.addEventListener("click", ev => {
+  const el = ev.target.closest("[data-a]"); if (!el || el.disabled) return;
+  if (el.dataset.a === "analizza") analizza();
+  else if (el.dataset.a === "liv") { S.livelli[el.dataset.k] = !S.livelli[el.dataset.k]; disegna(); }
+});
+disegna();
+</script>
+</body>
+</html>
