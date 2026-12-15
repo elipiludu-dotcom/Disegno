@@ -75,6 +75,7 @@ label.l{display:block;font-size:15px;font-weight:600;margin-bottom:8px}
   h1{font-size:36px}.top .lato{min-width:90px}.indietro{min-width:90px}
   .ripr{flex-direction:column}
 }
+svg text{user-select:none}
 </style>
 </head>
 <body>
@@ -85,19 +86,16 @@ label.l{display:block;font-size:15px;font-weight:600;margin-bottom:8px}
 <script>
 "use strict";
 /* ===== Dati e impostazioni ===== */
-const VERSIONE = "1.3";
+const VERSIONE = "1.4";
 const CFG = window.DISEGNO_CONFIG || {};
-const CHIAVE_GUIDE = "disegno.guide.v1", CHIAVE_IMP = "disegno.impostazioni.v1";
-const MAX_GUIDE = 12;
-const TITOLI_IA = ["Forme di base", "Linee guida", "Contorni", "Dettagli", "Ombre"];
-const FOGLI = {
-  a4v: { nome: "A4 verticale", maxW: 17, maxH: 25 },
-  blocco: { nome: "Blocco", maxW: 14, maxH: 20 },
-  altro: { nome: "Altro" }
-};
+const CHIAVE_GUIDE = "disegno.guide.v2", CHIAVE_IMP = "disegno.impostazioni.v1";
+const MAX_GUIDE = 12, PASSI = 10;
+const FOGLI = { a4v: { nome: "A4 verticale", W: 17, H: 25 }, blocco: { nome: "Blocco", W: 14, H: 20 }, altro: { nome: "Altro" } };
+const BLU = "#2F6FE0", GRIGIO = "#8A8A86";
 
 const leggi = (k, def) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch (e) { return def; } };
 const scrivi = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
+try { localStorage.removeItem("disegno.guide.v1"); } catch (e) { }
 const imp = () => Object.assign({ nome: CFG.NOME || "", proxyUrl: "" }, leggi(CHIAVE_IMP, {}));
 const urlProxy = () => (imp().proxyUrl || CFG.PROXY_URL || "").trim();
 let guide = leggi(CHIAVE_GUIDE, []);
@@ -108,13 +106,15 @@ function salvaGuide() {
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const maiusc = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 const num1 = n => String(Math.round(n * 10) / 10).replace(".", ",");
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 /* ===== Stato ===== */
 let schermo = "home";
 let bozza = nuovaBozza();
 let corrente = null;
-let strati = { griglia: true, guida: true, immagine: true };
-function nuovaBozza() { return { stato: "vuota", img: null, w: 0, h: 0, cols: 10, rows: 12, analisi: null, passi: null, errore: "", foglio: "a4v", largAltro: 16 }; }
+let strati = { immagine: true, modifica: false };
+let timerSec = null;
+function nuovaBozza() { return { stato: "vuota", img: null, w: 0, h: 0, dati: null, errore: "", foglio: "a4v", largAltro: 16, sec: 0 }; }
 
 /* ===== Icone ===== */
 const IC = {
@@ -139,20 +139,14 @@ window.addEventListener("popstate", ev => {
   disegna();
 });
 
-/* ===== Griglia e foglio ===== */
-function calcolaGriglia(w, h) {
-  const cols = 10, lato = w / cols;
-  const rows = Math.max(4, Math.min(16, Math.round(h / lato)));
-  return { cols, rows };
+/* ===== Foglio ===== */
+// Diametro del cerchio della testa: tutta la figura (capelli e spalle compresi) deve stare nel foglio.
+function diametroCm(tipo, largAltro) {
+  let d;
+  if (tipo === "altro") { const W = clamp(parseFloat(String(largAltro).replace(",", ".")) || 16, 5, 60); d = W * 0.6; }
+  else { const f = FOGLI[tipo]; d = Math.min(f.W * 0.6, f.H * 0.4); }
+  return Math.max(3, Math.floor(d * 2) / 2);
 }
-function infoFoglio(cols, rows, tipo, largAltro) {
-  let W;
-  if (tipo === "altro") W = Math.min(60, Math.max(5, parseFloat(String(largAltro).replace(",", ".")) || 16));
-  else { const f = FOGLI[tipo]; W = Math.min(f.maxW, f.maxH * cols / rows); }
-  const cella = Math.max(0.1, Math.round(W / cols * 10) / 10);
-  return { cella, W: Math.round(cella * cols * 10) / 10, H: Math.round(cella * rows * 10) / 10 };
-}
-const lettera = i => String.fromCharCode(65 + i);
 
 /* ===== Immagine ===== */
 async function elaboraFile(file) {
@@ -164,87 +158,59 @@ async function elaboraFile(file) {
     w = Math.round(w * k); h = Math.round(h * k);
     const c = document.createElement("canvas"); c.width = w; c.height = h;
     const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(im, 0, 0, w, h);
-    return { img: c.toDataURL("image/jpeg", 0.82), w, h };
+    return { img: c.toDataURL("image/jpeg", 0.85), w, h };
   } finally { URL.revokeObjectURL(url); }
 }
 
-/* ===== Richiesta all'IA ===== */
-function costruisciRichiesta(cols, rows) {
-  return `Sei un insegnante di disegno bravo e paziente. Aiuti un ragazzo di 11 anni, già abile, appassionato di manga e fumetti, a riprodurre a matita su carta l'immagine allegata. Usa un tono rispettoso, da maestro, mai infantile, e spiega le regole del disegno (proporzioni, costruzione, luci e ombre).
+/* ===== Richiesta all'IA: solo i punti del volto ===== */
+const RICHIESTA = [
+  "Sei l'assistente di un'app di disegno. Guarda il volto principale nell'immagine (anche disegnato o manga): devo costruirci sopra le linee guida di un disegno.",
+  "Dammi le posizioni dei punti MISURANDOLE SULL'IMMAGINE, con precisione.",
+  "Tutte le coordinate sono [y, x] normalizzate da 0 a 1000 (y dall'alto in basso, x da sinistra a destra, sull'immagine intera).",
+  '"Sinistra" e "destra" sono quelle di chi guarda l\'immagine, non del personaggio.',
+  "Rispondi SOLO con questo JSON:",
+  '{"c_e_un_volto":true,',
+  ' "soggetto":"descrizione breve in italiano, es. ragazza con due gattini",',
+  ' "difficolta":"Facile" oppure "Media" oppure "Difficile",',
+  ' "vista":"frontale" oppure "tre_quarti" oppure "profilo" oppure "dall_alto_o_basso",',
+  ' "mento":[y,x] (punta del mento),',
+  ' "faccia_sinistra":[y,x] (punto più a sinistra del viso, all\'altezza degli occhi, orecchio e capelli esclusi),',
+  ' "faccia_destra":[y,x] (punto più a destra del viso, all\'altezza degli occhi, orecchio e capelli esclusi),',
+  ' "occhio_sinistro":{"centro":[y,x],"riquadro":[ymin,xmin,ymax,xmax]},',
+  ' "occhio_destro":{"centro":[y,x],"riquadro":[ymin,xmin,ymax,xmax]},',
+  ' "naso":[y,x],',
+  ' "bocca":[y,x],',
+  ' "capelli_riquadro":[ymin,xmin,ymax,xmax] (la massa dei capelli della testa, fino alle spalle)}',
+  'Il centro di un occhio è il centro dell\'iride o della pupilla. Se non c\'è un volto: {"c_e_un_volto":false}.',
+  'Se l\'immagine non è adatta a un ragazzo di 11 anni rispondi solo {"refused":true,"reason":"spiegazione breve in italiano"}.'
+].join("\n");
 
-Sull'immagine l'app sovrappone una griglia di ${cols} colonne (lettere A, B, C...) e ${rows} righe (numeri 1, 2, 3...). Le coordinate che dai sono NORMALIZZATE: x e y vanno da 0 a 1, con (0,0) in alto a sinistra e (1,1) in basso a destra dell'immagine. Il raggio "r" di un cerchio e "rx" di un'ellisse sono relativi alla larghezza dell'immagine, "ry" all'altezza.
+const punto = p => Array.isArray(p) && p.length === 2 && p.every(n => typeof n === "number" && isFinite(n)) ? { y: clamp(p[0], 0, 1000), x: clamp(p[1], 0, 1000) } : null;
+const riquadro = r => Array.isArray(r) && r.length === 4 && r.every(n => typeof n === "number" && isFinite(n)) ? { y0: clamp(Math.min(r[0], r[2]), 0, 1000), x0: clamp(Math.min(r[1], r[3]), 0, 1000), y1: clamp(Math.max(r[0], r[2]), 0, 1000), x1: clamp(Math.max(r[1], r[3]), 0, 1000) } : null;
 
-Rispondi SOLO con un oggetto JSON (nessun altro testo) con questa forma:
-{
- "refused": false,
- "reason": "",
- "stile": "manga | fumetto | cartoon | realistico | altro",
- "soggetto": "descrizione breve, es. volto frontale maschile, mano che tiene un cappello",
- "difficolta": "Facile | Media | Difficile",
- "attenzione": "una frase con le 2 o 3 cose più difficili da tenere d'occhio",
- "passi": [ { "titolo": "...", "testo": "...", "perche": "...", "forme": [ ... ] } ]
-}
-
-I "passi" sono ESATTAMENTE 5, in quest'ordine:
-1. "Forme di base": lo scheletro con forme semplici (cerchi, ellissi, rettangoli, linee principali) che racchiudono il soggetto e le sue parti.
-2. "Linee guida": assi di simmetria, linee di proporzione (per esempio degli occhi, delle spalle), angoli e direzioni principali.
-3. "Contorni": i contorni principali del soggetto (volto, capelli, vestiti, oggetti) come linee spezzate.
-4. "Dettagli": gli elementi piccoli (occhi, mani, pieghe, texture) indicati con piccole forme o etichette.
-5. "Ombre": le zone scure e medie da ombreggiare, come poligoni, con una breve etichetta ("scuro", "medio") e un consiglio di tecnica (tratteggio, sfumatura).
-
-Ogni passo ha:
-- "testo": istruzione operativa in italiano, al massimo 45 parole, all'imperativo ("Disegna...", "Traccia..."). Cita le colonne e le righe della griglia (per esempio "dalla colonna C alla H", "fino alla riga 10"). Nei primi passi ricorda di usare la matita leggera.
-- "perche": una frase (massimo 25 parole) che spiega perché si fa così.
-- "forme": da 2 a 12 elementi, di questi tipi:
-  {"t":"circle","cx":0.5,"cy":0.4,"r":0.25}
-  {"t":"ellipse","cx":0.5,"cy":0.4,"rx":0.2,"ry":0.3}
-  {"t":"line","x1":0.5,"y1":0.1,"x2":0.5,"y2":0.9,"dash":true}
-  {"t":"polyline","pts":[[0.2,0.3],[0.5,0.9],[0.8,0.3]]}
-  {"t":"polygon","pts":[[0.2,0.3],[0.5,0.9],[0.8,0.3]]}
-  {"t":"label","x":0.85,"y":0.5,"text":"occhi"}
-Le etichette sono brevissime (massimo 14 caratteri). Le forme devono coincidere il più possibile con ciò che si vede nell'immagine.
-
-Se l'immagine non è adatta (non è un soggetto da disegnare, o non è adatta a un ragazzo di 11 anni), rispondi solo {"refused":true,"reason":"spiegazione breve in italiano"}.`;
-}
-
-const nu = v => { v = +v; return isFinite(v) ? Math.min(1, Math.max(0, v)) : null; };
-function pulisciForma(s) {
-  if (!s || typeof s !== "object") return null;
-  const t = s.t;
-  if (t === "circle") { const cx = nu(s.cx), cy = nu(s.cy), r = nu(s.r); return cx == null || cy == null || r == null ? null : { t, cx, cy, r }; }
-  if (t === "ellipse") { const cx = nu(s.cx), cy = nu(s.cy), rx = nu(s.rx), ry = nu(s.ry); return [cx, cy, rx, ry].includes(null) ? null : { t, cx, cy, rx, ry }; }
-  if (t === "line") { const x1 = nu(s.x1), y1 = nu(s.y1), x2 = nu(s.x2), y2 = nu(s.y2); return [x1, y1, x2, y2].includes(null) ? null : { t, x1, y1, x2, y2, dash: !!s.dash }; }
-  if (t === "polyline" || t === "polygon") {
-    if (!Array.isArray(s.pts)) return null;
-    const pts = s.pts.slice(0, 40).map(p => Array.isArray(p) ? [nu(p[0]), nu(p[1])] : [null, null]).filter(p => p[0] != null && p[1] != null);
-    return pts.length >= 2 ? { t, pts } : null;
-  }
-  if (t === "label") { const x = nu(s.x), y = nu(s.y); const text = String(s.text || "").slice(0, 16); return x == null || y == null || !text ? null : { t, x, y, text }; }
-  return null;
-}
 function interpretaRisposta(testo) {
   let t = String(testo || "").trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
   const a = t.indexOf("{"), b = t.lastIndexOf("}");
   if (a < 0 || b < 0) throw new Error("risposta non valida");
-  const d = JSON.parse(t.slice(a, b + 1));
-  if (d.refused) return { rifiutata: true, motivo: String(d.reason || "") };
-  if (!Array.isArray(d.passi) || d.passi.length < 3) throw new Error("passi mancanti");
-  const passi = d.passi.slice(0, 5).map((p, i) => ({
-    titolo: String(p.titolo || TITOLI_IA[i]).slice(0, 30),
-    testo: String(p.testo || "").slice(0, 420),
-    perche: String(p.perche || "").slice(0, 220),
-    forme: (Array.isArray(p.forme) ? p.forme.slice(0, 16) : []).map(pulisciForma).filter(Boolean)
-  }));
-  if (passi.some(p => !p.testo)) throw new Error("testi mancanti");
+  const j = JSON.parse(t.slice(a, b + 1));
+  if (j.refused) return { rifiutata: true, motivo: String(j.reason || "") };
+  if (!j.c_e_un_volto) return { nessuno: true };
+  const pt = { oSx: punto(j.occhio_sinistro && j.occhio_sinistro.centro), oDx: punto(j.occhio_destro && j.occhio_destro.centro), sx: punto(j.faccia_sinistra), dx: punto(j.faccia_destra), mento: punto(j.mento) };
+  if (Object.values(pt).some(v => !v)) throw new Error("punti mancanti");
+  const bx = { oSx: riquadro(j.occhio_sinistro && j.occhio_sinistro.riquadro), oDx: riquadro(j.occhio_destro && j.occhio_destro.riquadro) };
+  // se i lati sono invertiti, li rimetto in ordine
+  if (pt.oSx.x > pt.oDx.x) { [pt.oSx, pt.oDx] = [pt.oDx, pt.oSx]; [bx.oSx, bx.oDx] = [bx.oDx, bx.oSx]; }
+  if (pt.sx.x > pt.dx.x) [pt.sx, pt.dx] = [pt.dx, pt.sx];
+  const naso = punto(j.naso), bocca = punto(j.bocca);
+  if (naso) pt.naso = naso; if (bocca) pt.bocca = bocca;
+  const vistaOk = ["frontale", "tre_quarti", "profilo", "dall_alto_o_basso"];
   return {
-    rifiutata: false,
-    analisi: {
-      stile: maiusc(String(d.stile || "").slice(0, 24)) || "Altro",
-      soggetto: maiusc(String(d.soggetto || "disegno").slice(0, 60)),
-      difficolta: ["Facile", "Media", "Difficile"].includes(maiusc(String(d.difficolta || ""))) ? maiusc(String(d.difficolta)) : "Media",
-      attenzione: String(d.attenzione || "").slice(0, 200)
-    },
-    passi
+    dati: {
+      pt, bx, capelli: riquadro(j.capelli_riquadro),
+      soggetto: maiusc(String(j.soggetto || "volto").slice(0, 60)),
+      difficolta: ["Facile", "Media", "Difficile"].includes(maiusc(String(j.difficolta || ""))) ? maiusc(String(j.difficolta)) : "Media",
+      vista: vistaOk.includes(j.vista) ? j.vista : "frontale"
+    }
   };
 }
 async function chiamaServizio(corpo, ms) {
@@ -256,14 +222,20 @@ async function chiamaServizio(corpo, ms) {
     return await r.json();
   } finally { clearTimeout(timer); }
 }
+function avviaConto(b) {
+  fermaConto(); b.sec = 0;
+  timerSec = setInterval(() => { b.sec++; const el = document.getElementById("sec"); if (el) el.textContent = b.sec; }, 1000);
+}
+function fermaConto() { if (timerSec) { clearInterval(timerSec); timerSec = null; } }
 async function analizza(b) {
-  b.stato = "analisi"; b.errore = ""; disegna();
+  b.stato = "analisi"; b.errore = ""; avviaConto(b); disegna();
   try {
-    const j = await chiamaServizio({ prompt: costruisciRichiesta(b.cols, b.rows), image: b.img.split(",")[1], mime: "image/jpeg" }, 150000);
+    const j = await chiamaServizio({ prompt: RICHIESTA, image: b.img.split(",")[1], mime: "image/jpeg" }, 150000);
     if (!j.ok) throw Object.assign(new Error(j.error || "errore"), { codice: j.code || "SRV" });
     const ris = interpretaRisposta(j.text);
     if (ris.rifiutata) { b.stato = "rifiutata"; b.errore = ris.motivo; }
-    else { b.analisi = ris.analisi; b.passi = ris.passi; b.stato = "pronta"; b.info = (j.modello || "") + (j.ms ? ", " + Math.round(j.ms / 1000) + " s" : ""); }
+    else if (ris.nessuno) { b.stato = "senzavolto"; }
+    else { b.dati = ris.dati; b.stato = "pronta"; b.info = (j.modello || "") + (j.ms ? ", " + Math.round(j.ms / 1000) + " s" : ""); }
   } catch (e) {
     b.stato = "errore";
     if (e.codice === "NOURL") b.errore = "Manca l'indirizzo del servizio. Aprilo da Impostazioni (ingranaggio nella home).";
@@ -273,61 +245,127 @@ async function analizza(b) {
     else if (e instanceof SyntaxError || /non valida|mancanti/.test(e.message)) b.errore = "Non sono riuscito a leggere la risposta. Riprova: a volte basta un secondo tentativo.";
     else b.errore = "Non riesco a raggiungere il servizio (" + e.message + "). Controlla la connessione e riprova.";
   }
+  fermaConto();
   if (schermo === "carica") disegna();
 }
 
-/* ===== Guida: disegno dell'immagine con griglia e forme ===== */
-function svgGuida(g, passo, st) {
-  const C = g.cols, R = g.rows;
-  let s = `<svg viewBox="-0.9 -0.9 ${C + 1.2} ${R + 1.2}" style="width:100%;height:auto;max-height:calc(100vh - 250px);display:block" role="img" aria-label="Immagine con griglia e linee guida">`;
-  if (st.immagine) s += `<image href="${g.img}" x="0" y="0" width="${C}" height="${R}" preserveAspectRatio="none" opacity="0.5"/>`;
-  else s += `<rect x="0" y="0" width="${C}" height="${R}" fill="#fff" stroke="#DAD9D5" vector-effect="non-scaling-stroke"/>`;
-  if (st.griglia) {
-    let d = "";
-    for (let i = 0; i <= C; i++) d += `M${i},0V${R}`;
-    for (let j = 0; j <= R; j++) d += `M0,${j}H${C}`;
-    s += `<path d="${d}" fill="none" stroke="#2F5D9E" stroke-opacity="0.32" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
-    s += `<g fill="#2F5D9E" font-size="0.42" font-weight="600" font-family="Inter,system-ui,sans-serif" text-anchor="middle">`;
-    for (let i = 0; i < C; i++) s += `<text x="${i + 0.5}" y="-0.3">${lettera(i)}</text>`;
-    s += `</g><g fill="#2F5D9E" font-size="0.42" font-weight="600" font-family="Inter,system-ui,sans-serif" text-anchor="end">`;
-    for (let j = 0; j < R; j++) s += `<text x="-0.25" y="${j + 0.5 + 0.15}">${j + 1}</text>`;
-    s += `</g>`;
-  }
-  if (st.guida && passo >= 1) {
-    for (let k = 1; k <= Math.min(passo, g.passi.length); k++) {
-      const attivo = k === passo;
-      const col = "#2F5D9E", op = attivo ? 1 : 0.35, w = attivo ? 2.4 : 1.6;
-      let o = `<g fill="none" stroke="${col}" stroke-opacity="${op}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">`;
-      let lab = "";
-      for (const f of g.passi[k - 1].forme) {
-        const X = v => +(v * C).toFixed(3), Y = v => +(v * R).toFixed(3);
-        const ne = 'vector-effect="non-scaling-stroke"';
-        if (f.t === "circle") o += `<ellipse cx="${X(f.cx)}" cy="${Y(f.cy)}" rx="${X(f.r)}" ry="${X(f.r)}" ${ne}/>`;
-        else if (f.t === "ellipse") o += `<ellipse cx="${X(f.cx)}" cy="${Y(f.cy)}" rx="${X(f.rx)}" ry="${Y(f.ry)}" ${ne}/>`;
-        else if (f.t === "line") o += `<line x1="${X(f.x1)}" y1="${Y(f.y1)}" x2="${X(f.x2)}" y2="${Y(f.y2)}" ${f.dash ? 'stroke-dasharray="7 5"' : ""} ${ne}/>`;
-        else if (f.t === "polyline") o += `<polyline points="${f.pts.map(p => X(p[0]) + "," + Y(p[1])).join(" ")}" ${ne}/>`;
-        else if (f.t === "polygon") o += `<polygon points="${f.pts.map(p => X(p[0]) + "," + Y(p[1])).join(" ")}" fill="${col}" fill-opacity="${attivo ? 0.22 : 0.08}" ${ne}/>`;
-        else if (f.t === "label" && attivo) lab += `<text x="${X(f.x)}" y="${Y(f.y)}">${esc(f.text)}</text>`;
-      }
-      o += `</g>`;
-      if (lab) o += `<g fill="#2F5D9E" font-size="0.4" font-weight="600" font-family="Inter,system-ui,sans-serif" stroke="#fff" stroke-width="0.12" paint-order="stroke">${lab}</g>`;
-      s += o;
-    }
-  }
-  return s + `</svg>`;
+/* ===== Geometria del volto (come nel video) =====
+   Unità locali: r = raggio del cerchio, a = verso destra lungo la linea degli occhi,
+   b = verso il basso lungo l'asse del volto, origine nel centro del cerchio. */
+function geom(g) {
+  const W = g.w, H = g.h, p = g.pt, bx = g.bx || {};
+  const P = q => ({ x: q.x * W / 1000, y: q.y * H / 1000 });
+  const e1 = P(p.oSx), e2 = P(p.oDx), sx = P(p.sx), dx = P(p.dx), men = P(p.mento);
+  const dot = (a, b) => a.x * b.x + a.y * b.y;
+  const dist = Math.max(1, Math.hypot(e2.x - e1.x, e2.y - e1.y));
+  const v = { x: (e2.x - e1.x) / dist, y: (e2.y - e1.y) / dist };
+  let u = { x: -v.y, y: v.x }; if (u.y < 0) u = { x: -u.x, y: -u.y };
+  const m = { x: (e1.x + e2.x) / 2, y: (e1.y + e2.y) / 2 };
+  const r1 = Math.abs(dot({ x: dx.x - sx.x, y: dx.y - sx.y }, v)) / 2;
+  const r2 = Math.max(0, dot({ x: men.x - m.x, y: men.y - m.y }, u));
+  let r = r2 > 0 ? (r1 + clamp(r2, 0.6 * r1, 1.6 * r1)) / 2 : r1;
+  r = Math.max(r, 8);
+  const BE = 0.55;
+  const c = { x: m.x - BE * r * u.x, y: m.y - BE * r * u.y };
+  const L = (a, b) => ({ x: c.x + r * (a * v.x + b * u.x), y: c.y + r * (a * v.y + b * u.y) });
+  const loc = q => { const d = { x: q.x - c.x, y: q.y - c.y }; return { a: dot(d, v) / r, b: dot(d, u) / r }; };
+  const bC = clamp(loc(men).b, 1.3, 1.8);
+  const rawW = (bx.oSx && bx.oDx) ? (Math.abs(bx.oSx.x1 - bx.oSx.x0) + Math.abs(bx.oDx.x1 - bx.oDx.x0)) / 2 * W / 1000 : 0;
+  const rawH = (bx.oSx && bx.oDx) ? (Math.abs(bx.oSx.y1 - bx.oSx.y0) + Math.abs(bx.oDx.y1 - bx.oDx.y0)) / 2 * H / 1000 : 0;
+  const wr = rawW ? clamp(rawW / r, 0.3, 0.7) : clamp(dist / r / 2, 0.3, 0.7);
+  const hr = rawH ? clamp(rawH / r, 0.22, 0.5) : clamp(wr * 0.8, 0.22, 0.5);
+  const a1 = loc(e1).a, a2 = loc(e2).a;
+  const naso = p.naso ? clamp(loc(P(p.naso)).b, BE + 0.25 * (bC - BE), BE + 0.6 * (bC - BE)) : BE + 0.42 * (bC - BE);
+  const bocca = p.bocca ? clamp(loc(P(p.bocca)).b, BE + 0.55 * (bC - BE), BE + 0.88 * (bC - BE)) : BE + 0.72 * (bC - BE);
+  const cap = g.capelli ? { x0: g.capelli.x0 * W / 1000, x1: g.capelli.x1 * W / 1000, y0: g.capelli.y0 * H / 1000, y1: g.capelli.y1 * H / 1000 } : null;
+  return { W, H, r, c, v, u, L, BE, bC, wr, hr, a1, a2, naso, bocca, cap, ang: Math.atan2(v.y, v.x) * 180 / Math.PI };
 }
 
-function testoPasso0(g) {
-  return {
-    titolo: "Griglia",
-    testo: `Con la matita leggera traccia sul foglio un rettangolo di ${num1(g.largCm)} × ${num1(g.altCm)} cm e dividilo in ${g.cols} × ${g.rows} quadretti da ${num1(g.cellaCm)} cm. Dai una lettera a ogni colonna e un numero a ogni riga, come sul tablet.`,
-    perche: "Con la griglia confronti un quadretto alla volta: le proporzioni vengono giuste senza doverle misurare."
-  };
+/* Linee di ogni passo. S = stile (colore, spessore, opacità, etichette). */
+function forme(k, K, S) {
+  const { L, r, BE, bC, wr, hr, a1, a2 } = K;
+  const f = n => n.toFixed(1), NE = 'vector-effect="non-scaling-stroke"';
+  const pt = (a, b) => { const p = L(a, b); return f(p.x) + "," + f(p.y); };
+  const lin = (aa, ba, ab, bb, dash) => `<path d="M${pt(aa, ba)}L${pt(ab, bb)}" ${dash ? 'stroke-dasharray="7 6"' : ""} ${NE}/>`;
+  const trac = d => `<path d="${d}" ${NE}/>`;
+  const elli = (a, b, rx, ry) => { const p = L(a, b); return `<ellipse cx="${f(p.x)}" cy="${f(p.y)}" rx="${f(rx)}" ry="${f(ry)}" transform="rotate(${f(K.ang)} ${f(p.x)} ${f(p.y)})" ${NE}/>`; };
+  const etich = (a, b, t) => { if (!S.lab) return ""; const p = L(a, b); return `<text x="${f(p.x)}" y="${f(p.y - K.W / 130)}" ${NE}>${esc(t)}</text>`; };
+  let o = "", lab = "";
+  const lati = fn => fn(-1) + fn(1);
+  if (k === 0) { const p = L(0, 0); o += `<circle cx="${f(p.x)}" cy="${f(p.y)}" r="${f(r)}" ${NE}/>`; }
+  else if (k === 1) { o += lin(0, -1.2, 0, bC + 0.45) + lin(-1.5, 1, 1.5, 1); }
+  else if (k === 2) {
+    o += lati(s => trac(`M${pt(s * 0.835, BE)}Q${pt(s * 0.9, bC - 0.32)} ${pt(s * 0.5, bC - 0.22)}L${pt(0, bC)}`));
+    const p = L(0, bC); o += `<circle cx="${f(p.x)}" cy="${f(p.y)}" r="${f(K.W / 300)}" fill="${S.c}" ${NE}/>`;
+  }
+  else if (k === 3) { o += lati(s => trac(`M${pt(s * 0.5, bC - 0.4)}L${pt(s * 0.44, bC + 0.5)}Q${pt(s * 0.5, bC + 0.72)} ${pt(s * 1.35, bC + 0.85)}`)); }
+  else if (k === 4) {
+    const t = BE - hr / 2, bs = BE + hr / 2;
+    o += lin(-1.35, t, 1.35, t) + lin(-1.35, BE, 1.35, BE) + lin(-1.35, bs, 1.35, bs);
+    lab += etich(1.42, t, "altezza") + etich(1.42, BE, "centro") + etich(1.42, bs, "base");
+  }
+  else if (k === 5) {
+    const am = (a1 + a2) / 2, rx = wr / 2 * r, ry = hr / 2 * r;
+    for (const a of [a1 - wr / 2, a1 + wr / 2, a2 - wr / 2, a2 + wr / 2]) o += lin(a, BE - hr / 2 - 0.14, a, BE + hr / 2 + 0.14);
+    for (const a of [a1, am, a2]) o += elli(a, BE, rx, ry);
+    for (const a of [a1, a2]) {
+      const p = L(a, BE); o += `<circle cx="${f(p.x)}" cy="${f(p.y)}" r="${f(0.42 * hr * r)}" ${NE}/>`;
+      o += trac(`M${pt(a - wr * 0.6, BE - hr / 2 - 0.12)}Q${pt(a, BE - hr / 2 - 0.3)} ${pt(a + wr * 0.6, BE - hr / 2 - 0.12)}`);
+    }
+  }
+  else if (k === 6) { o += lati(s => trac(`M${pt(s * 0.84, BE + 0.03)}C${pt(s * 1.08, BE - 0.05)} ${pt(s * 1.1, bC - 0.62)} ${pt(s * 0.82, bC - 0.5)}`)); }
+  else if (k === 7) {
+    o += lin(-0.45, K.naso, 0.45, K.naso, true) + lin(-0.45, K.bocca, 0.45, K.bocca, true);
+    o += trac(`M${pt(-0.07, K.naso - 0.06)}Q${pt(0.0, K.naso + 0.04)} ${pt(0.08, K.naso - 0.02)}`);
+    o += trac(`M${pt(-0.17, K.bocca)}Q${pt(0, K.bocca + 0.07)} ${pt(0.17, K.bocca)}`);
+  }
+  else if (k === 8) {
+    const q = K.cap;
+    if (q) { const w = q.x1 - q.x0, rx = Math.min(w / 2, q.y1 - q.y0); o += `<path d="M${f(q.x0)},${f(q.y1)}L${f(q.x0)},${f(q.y0 + rx)}A${f(w / 2)},${f(rx)} 0 0 1 ${f(q.x1)},${f(q.y0 + rx)}L${f(q.x1)},${f(q.y1)}" stroke-dasharray="9 7" ${NE}/>`; }
+    else o += elli(0, -0.1, 1.38 * r, 1.45 * r);
+    o += trac(`M${pt(-0.92, 0.45)}Q${pt(-0.55, -0.75)} ${pt(0.05, -0.62)}Q${pt(0.7, -0.5)} ${pt(0.92, 0.4)}`);
+    o += trac(`M${pt(0.05, -1.05)}Q${pt(0.1, -0.85)} ${pt(0.05, -0.62)}`);
+    lab += etich(0.55, -0.78, "attaccatura");
+  }
+  return `<g fill="none" stroke="${S.c}" stroke-opacity="${S.o}" stroke-width="${S.w}" stroke-linecap="round" stroke-linejoin="round">${o}</g>` +
+    (lab ? `<g fill="${S.c}" font-size="${f(K.W / 36)}" font-weight="600" font-family="Inter,system-ui,sans-serif" stroke="#fff" stroke-width="3" paint-order="stroke">${lab}</g>` : "");
 }
+
+const NOMI_PUNTI = { oSx: "occhio", oDx: "occhio", sx: "lato viso", dx: "lato viso", mento: "mento" };
+function svgContenuto(g, i) {
+  const K = geom(g), W = g.w, H = g.h;
+  let s = "";
+  s += strati.immagine ? `<image href="${g.img}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" opacity="${i === PASSI - 1 ? 0.85 : 0.4}"/>` : `<rect x="0" y="0" width="${W}" height="${H}" fill="#fff"/>`;
+  for (let k = 0; k < Math.min(i, PASSI - 1); k++) s += forme(k, K, { c: GRIGIO, w: 1.6, o: i === PASSI - 1 ? 0.35 : 0.7, lab: false });
+  if (i < PASSI - 1) s += forme(i, K, { c: BLU, w: 3.2, o: 1, lab: true });
+  if (strati.modifica) {
+    for (const [nome, q] of Object.entries(g.pt)) {
+      if (!NOMI_PUNTI[nome]) continue;
+      const x = q.x * W / 1000, y = q.y * H / 1000;
+      s += `<g data-p="${nome}" style="cursor:grab"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(W / 26).toFixed(1)}" fill="#D43B3B" fill-opacity="0.001"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(W / 62).toFixed(1)}" fill="#D43B3B" stroke="#fff" stroke-width="2.5" vector-effect="non-scaling-stroke"/></g>`;
+    }
+  }
+  return s;
+}
+
+/* ===== Testi dei passi ===== */
 function datiPasso(g, i) {
-  if (i === 0) return testoPasso0(g);
-  const p = g.passi[i - 1];
-  return { titolo: p.titolo, testo: p.testo, perche: p.perche };
+  const D = g.diam, rcm = D / 2, K = geom(g);
+  const inclina = Math.abs(K.ang) > 5;
+  const cmMento = num1(Math.max(0.5, (K.bC - 1) * rcm));
+  const T = [
+    { titolo: "Il cerchio", testo: `Con la matita leggera disegna un cerchio di circa ${num1(D)} cm di diametro, a metà foglio e un po' verso l'alto. Sarà il cranio: non deve essere perfetto.`, perche: "Il cerchio è la scatola in cui costruisci tutta la testa: da qui partono le proporzioni." },
+    { titolo: "L'asse e la base", testo: `Traccia una linea verticale che passa per il centro del cerchio e scende sotto di esso. Poi una linea orizzontale appena sotto il cerchio, dove finisce.${inclina ? " Qui la testa è inclinata: inclina le due linee allo stesso modo, sempre ad angolo retto tra loro." : ""}`, perche: "L'asse ti dice dov'è il centro del viso; la linea in basso segna dove finisce il cranio e comincia la mascella." },
+    { titolo: "Il mento", testo: `Dai lati del cerchio, all'altezza degli occhi, fai scendere due linee che si stringono e si incontrano sull'asse in un mento appuntito, circa ${cmMento} cm sotto la linea orizzontale.`, perche: "Nei manga il viso è un cranio rotondo che si restringe in un mento a punta: la mascella sono due linee semplici." },
+    { titolo: "Il collo", testo: "Dal mento, un po' più in dentro, fai scendere due linee quasi verticali per il collo, poi allargale in due spalle morbide.", perche: "Il collo è più stretto della testa, circa la metà della sua larghezza." },
+    { titolo: "Le linee del viso", testo: "Traccia tre linee parallele alla base, nella parte bassa del cerchio: altezza degli occhi, centro e base. Gli occhi staranno tra la prima e l'ultima.", perche: "Gli occhi stanno circa a metà della testa: queste linee ti tengono i due occhi alla stessa altezza." },
+    { titolo: "Gli occhi", testo: "Nella fascia degli occhi disegna tre ovali uguali in fila: occhio, spazio, occhio. Poi in ogni occhio il cerchio dell'iride e, più in alto, il sopracciglio. Fai bene un occhio e copia l'altro specchiato.", perche: "Tra i due occhi c'è lo spazio di un occhio: è la regola che dà armonia al volto." },
+    { titolo: "Le orecchie", testo: "Aggiungi le orecchie ai lati, tra la linea degli occhi e quella del naso. Se nell'immagine i capelli le coprono, accennale lo stesso con un tratto leggero.", perche: "Le orecchie vanno dall'altezza degli occhi a quella del naso: così restano in proporzione." },
+    { titolo: "Naso e bocca", testo: "Segna il naso con un piccolo tratto circa a metà tra gli occhi e il mento, e la bocca un po' più in basso, larga come lo spazio tra le iridi.", perche: "Naso e bocca stanno su due linee fisse: ti bastano segni piccoli, il resto è espressione." },
+    { titolo: "I capelli", testo: "Disegna attorno alla testa la forma grande dei capelli, più ampia del cranio. Poi traccia l'attaccatura sulla fronte e da dove si divide la frangia. Le singole ciocche le copi dall'immagine.", perche: "I capelli sono un volume sopra la testa: parti dalla forma grande, poi aggiungi le ciocche." },
+    { titolo: "Il ripasso", testo: "Ripassa con una linea pulita e sicura i contorni, gli occhi e i capelli che vedi nell'immagine. Quando hai finito, cancella con la gomma le linee guida.", perche: "Le guide servono solo a costruire: il disegno finito resta con le linee giuste." }
+  ];
+  return T[i];
 }
 
 /* ===== Schermate ===== */
@@ -341,13 +379,13 @@ function schermataHome() {
     <div class="card ripr"><div class="miniat"><img src="${inCorso.img}" alt="Anteprima"></div>
       <div style="display:flex;flex-direction:column;gap:10px;flex:1;min-width:0">
         <div style="font-size:23px;font-weight:600;letter-spacing:-.01em">${esc(maiusc(inCorso.analisi.soggetto))}</div>
-        <div class="mid" style="font-size:15px">Passo ${inCorso.passo + 1} di 6 · ${esc(d.titolo)}</div>
-        <div class="prog" style="margin-top:4px"><div style="width:${Math.round((inCorso.passo + 1) / 6 * 100)}%"></div></div>
+        <div class="mid" style="font-size:15px">Passo ${inCorso.passo + 1} di ${PASSI} · ${esc(d.titolo)}</div>
+        <div class="prog" style="margin-top:4px"><div style="width:${Math.round((inCorso.passo + 1) / PASSI * 100)}%"></div></div>
         <button class="btn" style="margin-top:auto" data-act="apri" data-id="${inCorso.id}">Continua</button>
       </div></div>`;
   }
   const righe = guide.map(g => `<div class="riga"><button class="apri" data-act="apri" data-id="${g.id}"><div class="t">${esc(maiusc(g.analisi.soggetto))}</div><div class="s">${esc(g.data)}</div></button>
-    <div class="mid" style="font-size:14px">${g.finita ? 6 : g.passo} di 6 passi</div><button class="elimina" data-act="elimina" data-id="${g.id}" aria-label="Elimina guida">Elimina</button></div>`).join("");
+    <div class="mid" style="font-size:14px">${g.finita ? PASSI : g.passo} di ${PASSI} passi</div><button class="elimina" data-act="elimina" data-id="${g.id}" aria-label="Elimina guida">Elimina</button></div>`).join("");
   const elenco = guide.length ? `<div class="etich" style="margin-top:14px">LE MIE GUIDE</div><div class="card">${righe}</div>`
     : `<div class="avviso mid">Qui compariranno le tue guide. Comincia caricando un'immagine da riprodurre.</div>`;
   return `<div class="screen">
@@ -356,24 +394,24 @@ function schermataHome() {
     <div class="main">
       <div style="width:560px;max-width:100%;display:flex;flex-direction:column;gap:28px">
         <h1>Cosa disegniamo oggi?</h1>
-        <p class="mid" style="font-size:19px;line-height:1.55">Carica l'immagine che vuoi riprodurre e ti guido passo dopo passo, dalla griglia fino alle ombre. Tu disegni sul foglio, il tablet resta accanto a te.</p>
+        <p class="mid" style="font-size:19px;line-height:1.55">Carica l'immagine di un volto che vuoi riprodurre e ti guido come nei video tutorial: dal cerchio e dalle linee guida fino ai capelli e al ripasso. Tu disegni sul foglio, il tablet resta accanto a te.</p>
         <button class="btn pieno grande" style="width:260px" data-act="nuova">${IC.piu}Nuova guida</button>
         <div class="passi">
           <div class="passo-n"><span>1</span>Carichi l'immagine da copiare</div>
-          <div class="passo-n"><span>2</span>Segui i passi sul tablet</div>
-          <div class="passo-n"><span>3</span>Disegni sul foglio, con la matita</div>
+          <div class="passo-n"><span>2</span>Controlli i puntini sul volto</div>
+          <div class="passo-n"><span>3</span>Segui i passi e disegni sul foglio</div>
         </div></div>
       <div style="width:560px;max-width:100%;display:flex;flex-direction:column;gap:14px">${ripr}${elenco}</div>
     </div></div>`;
 }
 
+const NOMI_VISTA = { frontale: "Volto frontale", tre_quarti: "Volto di tre quarti", profilo: "Volto di profilo", dall_alto_o_basso: "Volto visto dall'alto o dal basso" };
 function schermataCarica() {
   const b = bozza;
-  const fo = infoFoglio(b.cols, b.rows, b.foglio, b.largAltro);
   let sx;
   if (b.stato === "vuota") {
     sx = `<div class="vuoto"><div style="font-size:19px;font-weight:600">Scegli l'immagine da riprodurre</div>
-      <p class="mid" style="font-size:16px;max-width:360px">Un disegno, un fumetto o un'illustrazione. Meglio se è nitida e ben illuminata.</p>
+      <p class="mid" style="font-size:16px;max-width:360px">Un volto o un mezzo busto, disegnato o manga. Meglio se è nitido e ben illuminato.</p>
       <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center"><button class="btn pieno" data-act="galleria">Scegli dalla galleria</button><button class="btn" data-act="camera">Scatta una foto</button></div></div>`;
   } else {
     sx = `<div style="width:100%;display:flex;justify-content:space-between"><span class="mid" style="font-size:15px">Immagine caricata</span></div>
@@ -381,24 +419,25 @@ function schermataCarica() {
       <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center"><button class="btn" data-act="galleria">Cambia immagine</button><button class="btn" data-act="camera">Scatta una foto</button></div>`;
   }
   let dx;
-  if (b.stato === "vuota") dx = `<div class="avviso mid">Dopo aver scelto l'immagine la guardo e ti dico cosa ho riconosciuto. Poi scegli il foglio su cui disegni e parte la guida.</div>`;
-  else if (b.stato === "analisi") dx = `<div class="card" style="padding:28px;display:flex;align-items:center;gap:18px"><div class="spin"></div><div><div style="font-size:18px;font-weight:600">Sto guardando il disegno…</div><div class="mid" style="font-size:15px;margin-top:4px">Può volerci anche un minuto.</div></div></div>`;
+  if (b.stato === "vuota") dx = `<div class="avviso mid">Dopo aver scelto l'immagine cerco il volto e i suoi punti principali. Poi scegli il foglio su cui disegni e parte la guida.</div>`;
+  else if (b.stato === "analisi") dx = `<div class="card" style="padding:28px;display:flex;align-items:center;gap:18px"><div class="spin"></div><div><div style="font-size:18px;font-weight:600">Sto cercando il volto… <span id="sec">${b.sec}</span> s</div><div class="mid" style="font-size:15px;margin-top:4px">La prima volta della giornata può volerci anche un minuto.</div></div></div>`;
   else if (b.stato === "errore") dx = `<div class="avviso">${esc(b.errore)}</div><button class="btn" data-act="riprova">Riprova</button>`;
+  else if (b.stato === "senzavolto") dx = `<div class="avviso">In questa immagine non vedo un volto. Per ora le guide sono per volti e mezzi busti: mani, corpi interi e animali arriveranno dopo. Prova con un personaggio.</div><button class="btn" data-act="galleria">Scegli un'altra immagine</button>`;
   else if (b.stato === "rifiutata") dx = `<div class="avviso">Questa immagine non posso usarla per una guida${b.errore ? ": " + esc(b.errore.replace(/[.\s]+$/, "")) + "." : "."} Prova con un disegno, un fumetto o un'illustrazione.</div><button class="btn" data-act="galleria">Scegli un'altra immagine</button>`;
   else {
-    const a = b.analisi;
+    const a = b.dati, D = diametroCm(b.foglio, b.largAltro);
     dx = `<div class="etich">COSA HO RICONOSCIUTO</div>
     <div class="card">
-      <div class="riga"><span class="mid">Stile</span><b>${esc(a.stile)}</b></div>
       <div class="riga"><span class="mid">Soggetto</span><b style="text-align:right">${esc(a.soggetto)}</b></div>
+      <div class="riga"><span class="mid">Vista</span><b style="text-align:right">${esc(NOMI_VISTA[a.vista])}</b></div>
       <div class="riga"><span class="mid">Difficoltà</span><b>${esc(a.difficolta)}</b></div>
-      <div class="riga"><span class="mid">Passi della guida</span><b>6</b></div>
-      ${a.attenzione ? `<div class="riga mid" style="font-size:16px;line-height:1.5">Da tenere d'occhio: ${esc(a.attenzione)}</div>` : ""}
+      <div class="riga"><span class="mid">Passi della guida</span><b>${PASSI}</b></div>
+      ${a.vista !== "frontale" ? `<div class="riga mid" style="font-size:16px;line-height:1.5">Il metodo è pensato per volti frontali: con questa vista le guide sono meno precise e conviene spostare i puntini.</div>` : ""}
     </div>
     <div class="etich" style="margin-top:4px">IL TUO FOGLIO</div>
     <div class="seg"><button class="${b.foglio === "a4v" ? "on" : ""}" data-act="foglio" data-v="a4v">A4 verticale</button><button class="${b.foglio === "blocco" ? "on" : ""}" data-act="foglio" data-v="blocco">Blocco</button><button class="${b.foglio === "altro" ? "on" : ""}" data-act="foglio" data-v="altro">Altro</button></div>
-    ${b.foglio === "altro" ? `<div><label class="l" for="largAltro">Larghezza del disegno sul foglio (cm)</label><input class="campo" id="largAltro" inputmode="decimal" value="${esc(b.largAltro)}"></div>` : ""}
-    <p class="mid" style="font-size:16px;line-height:1.5">La griglia ha ${b.cols} × ${b.rows} quadretti da ${num1(fo.cella)} cm: il disegno misura ${num1(fo.W)} × ${num1(fo.H)} cm${b.foglio === "altro" ? "" : " e sta nel foglio con i margini"}. La riporti sul foglio con la matita leggera.</p>
+    ${b.foglio === "altro" ? `<div><label class="l" for="largAltro">Larghezza del foglio disponibile (cm)</label><input class="campo" id="largAltro" inputmode="decimal" value="${esc(b.largAltro)}"></div>` : ""}
+    <p class="mid" style="font-size:16px;line-height:1.5">Il cerchio della testa sarà di circa ${num1(D)} cm: così tutta la figura, con capelli e spalle, sta nel foglio.</p>
     <button class="btn pieno grande" data-act="crea">Crea la guida${IC.avanti}</button>
     ${b.info ? `<div class="nota">Analisi: ${esc(b.info)}</div>` : ""}`;
   }
@@ -412,27 +451,30 @@ function schermataCarica() {
 
 function schermataGuida() {
   const g = corrente, i = g.passo, d = datiPasso(g, i);
-  const barra = Array.from({ length: 6 }, (_, k) => `<div class="${k <= i ? "on" : ""}"></div>`).join("");
-  const nomi = Array.from({ length: 6 }, (_, k) => datiPasso(g, k).titolo);
+  const barra = Array.from({ length: PASSI }, (_, k) => `<div class="${k <= i ? "on" : ""}"></div>`).join("");
+  const nomi = Array.from({ length: PASSI }, (_, k) => datiPasso(g, k).titolo);
   const lista = nomi.map((n, k) => {
     const cl = k < i ? "fatto" : k === i ? "cur" : "";
     return `<button class="el ${cl}" data-act="passo" data-i="${k}"><span class="c">${k < i ? IC.spunta : k + 1}</span>${esc(n)}</button>`;
   }).join("");
-  const ultimo = i === 5;
+  const ultimo = i === PASSI - 1;
+  const lento = g.analisi.vista !== "frontale";
+  let banner = "";
+  if (!g.verificata) banner = `<div class="avviso" style="display:flex;flex-direction:column;gap:12px"><div><b>Controlla i puntini rossi.</b> Devono stare sui due occhi, sulla punta del mento e ai lati del viso, all'altezza degli occhi. Se sono fuori posto, trascinali con il dito: le guide si ricalcolano da sole.${lento ? " Il volto è girato: qui conviene guardare con più attenzione." : ""}</div><button class="btn pieno" data-act="verificato">Va bene così</button></div>`;
   return `<div class="screen">
-    <div class="top"><button class="indietro" data-act="home">${IC.indietro}Indietro</button><span class="titolo">${esc(maiusc(g.analisi.soggetto))}</span><span class="lato dx">Passo ${i + 1} di 6</span></div>
+    <div class="top"><button class="indietro" data-act="home">${IC.indietro}Indietro</button><span class="titolo">${esc(maiusc(g.analisi.soggetto))}</span><span class="lato dx">Passo ${i + 1} di ${PASSI}</span></div>
     <div class="barra">${barra}</div>
     <div class="main" style="padding-top:28px">
       <div class="card" style="flex:1 1 560px;max-width:640px;padding:20px;display:flex;flex-direction:column;gap:12px">
         <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <button class="pill ${strati.griglia ? "on" : ""}" data-act="strato" data-v="griglia" aria-pressed="${strati.griglia}">Griglia</button>
-          <button class="pill ${strati.guida ? "on" : ""}" data-act="strato" data-v="guida" aria-pressed="${strati.guida}">Linee guida</button>
+          <button class="pill ${strati.modifica ? "on" : ""}" data-act="strato" data-v="modifica" aria-pressed="${strati.modifica}">Correggi i punti</button>
           <button class="pill ${strati.immagine ? "on" : ""}" data-act="strato" data-v="immagine" aria-pressed="${strati.immagine}">Immagine</button>
         </div>
-        ${svgGuida(g, i, strati)}
-        <p class="nota">Le linee guida sono indicative: se qualcosa non ti torna, fidati del tuo occhio.</p>
+        <svg id="sv" viewBox="0 0 ${g.w} ${g.h}" style="width:100%;height:auto;max-height:calc(100vh - 250px);display:block;touch-action:${strati.modifica ? "none" : "auto"};background:#fff;border:1px solid #E3E2DE;border-radius:8px" role="img" aria-label="Immagine con le linee guida del passo"><g id="sg">${svgContenuto(g, i)}</g></svg>
+        <p class="nota">Linee blu: quelle da disegnare in questo passo. Linee grigie: i passi già fatti. Sono guide: se qualcosa non ti torna, fidati del tuo occhio.</p>
       </div>
       <div style="flex:1 1 420px;max-width:536px;display:flex;flex-direction:column;gap:16px">
+        ${banner}
         <div class="card elenco">${lista}</div>
         <div class="card dett"><div class="etich">PASSO ${i + 1}</div><div class="tit">${esc(d.titolo)}</div>
           <p class="testo">${esc(d.testo)}</p><div class="perche"><b>Perché:</b> ${esc(d.perche)}</div></div>
@@ -464,23 +506,27 @@ function disegna() {
   app.innerHTML = schermo === "carica" ? schermataCarica() : schermo === "guida" && corrente ? schermataGuida()
     : schermo === "impostazioni" ? schermataImpostazioni() : schermataHome();
 }
+function ridisegnaSvg() {
+  const sg = document.getElementById("sg"); if (sg && corrente) sg.innerHTML = svgContenuto(corrente, corrente.passo);
+}
 
 /* ===== Azioni ===== */
-function apriGuida(id) { const g = guide.find(x => x.id === id); if (!g) return; corrente = g; strati = { griglia: true, guida: true, immagine: true }; vai("guida"); }
+function apriGuida(id) { const g = guide.find(x => x.id === id); if (!g) return; corrente = g; strati = { immagine: true, modifica: !g.verificata }; vai("guida"); }
 function creaGuida() {
   const b = bozza; if (b.stato !== "pronta") return;
-  const fo = infoFoglio(b.cols, b.rows, b.foglio, b.largAltro);
   const g = {
     id: String(Date.now()), data: new Date().toLocaleDateString("it-IT", { day: "numeric", month: "long" }),
-    img: b.img, w: b.w, h: b.h, cols: b.cols, rows: b.rows, analisi: b.analisi, passi: b.passi,
-    cellaCm: fo.cella, largCm: fo.W, altCm: fo.H, passo: 0, finita: false
+    img: b.img, w: b.w, h: b.h, pt: b.dati.pt, bx: b.dati.bx, capelli: b.dati.capelli,
+    analisi: { soggetto: b.dati.soggetto, difficolta: b.dati.difficolta, vista: b.dati.vista },
+    diam: diametroCm(b.foglio, b.largAltro), passo: 0, finita: false, verificata: false
   };
-  guide.unshift(g); salvaGuide(); corrente = g; strati = { griglia: true, guida: true, immagine: true };
+  guide.unshift(g); salvaGuide(); corrente = g; strati = { immagine: true, modifica: true };
   bozza = nuovaBozza(); vai("guida");
 }
-function vaiPasso(n) { corrente.passo = Math.max(0, Math.min(5, n)); salvaGuide(); disegna(); window.scrollTo(0, 0); }
+function vaiPasso(n) { corrente.passo = clamp(n, 0, PASSI - 1); salvaGuide(); disegna(); window.scrollTo(0, 0); }
 
-document.getElementById("app").addEventListener("click", ev => {
+const appEl = document.getElementById("app");
+appEl.addEventListener("click", ev => {
   const el = ev.target.closest("[data-act]"); if (!el || el.disabled) return;
   const a = el.dataset.act;
   if (a === "nuova") { bozza = nuovaBozza(); vai("carica"); }
@@ -494,10 +540,11 @@ document.getElementById("app").addEventListener("click", ev => {
   else if (a === "foglio") { bozza.foglio = el.dataset.v; disegna(); }
   else if (a === "crea") creaGuida();
   else if (a === "strato") { strati[el.dataset.v] = !strati[el.dataset.v]; disegna(); }
+  else if (a === "verificato") { corrente.verificata = true; strati.modifica = false; salvaGuide(); disegna(); }
   else if (a === "passo") vaiPasso(+el.dataset.i);
   else if (a === "prec") vaiPasso(corrente.passo - 1);
   else if (a === "succ") {
-    if (corrente.passo >= 5) { corrente.finita = true; salvaGuide(); schermo = "home"; disegna(); } else vaiPasso(corrente.passo + 1);
+    if (corrente.passo >= PASSI - 1) { corrente.finita = true; salvaGuide(); schermo = "home"; disegna(); } else vaiPasso(corrente.passo + 1);
   }
   else if (a === "salvaimp") {
     scrivi(CHIAVE_IMP, { nome: document.getElementById("impNome").value.trim(), proxyUrl: document.getElementById("impUrl").value.trim() });
@@ -506,12 +553,31 @@ document.getElementById("app").addEventListener("click", ev => {
   else if (a === "prova") provaConnessione();
   else if (a === "cancellatutto") { if (confirm("Cancellare tutte le guide salvate su questo tablet?")) { guide = []; salvaGuide(); corrente = null; schermo = "home"; disegna(); } }
 });
-document.getElementById("app").addEventListener("input", ev => {
-  if (ev.target.id === "largAltro") { bozza.largAltro = ev.target.value; }
+appEl.addEventListener("input", ev => { if (ev.target.id === "largAltro") bozza.largAltro = ev.target.value; });
+appEl.addEventListener("change", ev => {
+  if (ev.target.id === "largAltro") { bozza.largAltro = ev.target.value; disegna(); const c = document.getElementById("largAltro"); if (c) c.focus(); }
 });
-document.getElementById("app").addEventListener("change", ev => {
-  if (ev.target.id === "largAltro") { bozza.largAltro = ev.target.value; disegna(); const c = document.getElementById("largAltro"); if (c) { c.focus(); } }
+
+/* Trascinare i puntini rossi */
+let trascina = null;
+appEl.addEventListener("pointerdown", ev => {
+  const p = ev.target.closest && ev.target.closest("[data-p]"); const svg = document.getElementById("sv");
+  if (!p || !svg || !corrente) return;
+  trascina = p.dataset.p; try { svg.setPointerCapture(ev.pointerId); } catch (e) { }
+  ev.preventDefault();
 });
+appEl.addEventListener("pointermove", ev => {
+  if (!trascina || !corrente) return;
+  const svg = document.getElementById("sv"); if (!svg) return;
+  const m = svg.getScreenCTM(); if (!m) return;
+  const q = svg.createSVGPoint(); q.x = ev.clientX; q.y = ev.clientY;
+  const l = q.matrixTransform(m.inverse());
+  corrente.pt[trascina] = { x: clamp(l.x / corrente.w * 1000, 0, 1000), y: clamp(l.y / corrente.h * 1000, 0, 1000) };
+  ridisegnaSvg();
+});
+const fineTrascina = () => { if (trascina) { trascina = null; salvaGuide(); } };
+appEl.addEventListener("pointerup", fineTrascina);
+appEl.addEventListener("pointercancel", fineTrascina);
 
 async function provaConnessione() {
   const out = document.getElementById("esitoProva");
@@ -530,7 +596,7 @@ async function nuovoFile(file) {
   const b = nuovaBozza(); bozza = b; schermo = "carica";
   try {
     const r = await elaboraFile(file);
-    Object.assign(b, r, calcolaGriglia(r.w, r.h));
+    Object.assign(b, r);
     analizza(b);
   } catch (e) {
     b.stato = "errore"; b.errore = "Non riesco ad aprire questa immagine. Prova con un altro file (JPG o PNG)."; disegna();
@@ -540,6 +606,9 @@ for (const id of ["fileGalleria", "fileCamera"]) {
   const inp = document.getElementById(id);
   inp.addEventListener("change", () => { const f = inp.files && inp.files[0]; inp.value = ""; if (schermo !== "carica") vai("carica"); nuovoFile(f); });
 }
+
+/* Avvio rapido: "sveglia" il servizio in silenzio, così la prima analisi non aspetta */
+if (urlProxy()) { try { fetch(urlProxy(), { method: "POST", body: JSON.stringify({ action: "ping" }) }).catch(() => { }); } catch (e) { } }
 
 if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 history.replaceState({ s: "home" }, "");
