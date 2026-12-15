@@ -86,7 +86,7 @@ svg text{user-select:none}
 <script>
 "use strict";
 /* ===== Dati e impostazioni ===== */
-const VERSIONE = "1.4";
+const VERSIONE = "1.5";
 const CFG = window.DISEGNO_CONFIG || {};
 const CHIAVE_GUIDE = "disegno.guide.v2", CHIAVE_IMP = "disegno.impostazioni.v1";
 const MAX_GUIDE = 12, PASSI = 10;
@@ -99,6 +99,7 @@ try { localStorage.removeItem("disegno.guide.v1"); } catch (e) { }
 const imp = () => Object.assign({ nome: CFG.NOME || "", proxyUrl: "" }, leggi(CHIAVE_IMP, {}));
 const urlProxy = () => (imp().proxyUrl || CFG.PROXY_URL || "").trim();
 let guide = leggi(CHIAVE_GUIDE, []);
+guide.forEach(g => { g.par = g.par || {}; });
 function salvaGuide() {
   while (guide.length > MAX_GUIDE) guide.pop();
   while (!scrivi(CHIAVE_GUIDE, guide) && guide.length > 1) guide.pop();
@@ -112,7 +113,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 let schermo = "home";
 let bozza = nuovaBozza();
 let corrente = null;
-let strati = { immagine: true, modifica: false };
+let strati = { immagine: true, maniglie: true };
 let timerSec = null;
 function nuovaBozza() { return { stato: "vuota", img: null, w: 0, h: 0, dati: null, errore: "", foglio: "a4v", largAltro: 16, sec: 0 }; }
 
@@ -173,7 +174,10 @@ const RICHIESTA = [
   ' "soggetto":"descrizione breve in italiano, es. ragazza con due gattini",',
   ' "difficolta":"Facile" oppure "Media" oppure "Difficile",',
   ' "vista":"frontale" oppure "tre_quarti" oppure "profilo" oppure "dall_alto_o_basso",',
+  ' "cranio_alto":[y,x] (punto più alto del cranio, CAPELLI ESCLUSI: dove finisce la fronte e comincia il capello, o dove la testa sarebbe senza capelli),',
   ' "mento":[y,x] (punta del mento),',
+  ' "mascella_sinistra":[y,x] (angolo sinistro della mascella, circa all\'altezza della bocca),',
+  ' "mascella_destra":[y,x] (angolo destro della mascella, circa all\'altezza della bocca),',
   ' "faccia_sinistra":[y,x] (punto più a sinistra del viso, all\'altezza degli occhi, orecchio e capelli esclusi),',
   ' "faccia_destra":[y,x] (punto più a destra del viso, all\'altezza degli occhi, orecchio e capelli esclusi),',
   ' "occhio_sinistro":{"centro":[y,x],"riquadro":[ymin,xmin,ymax,xmax]},',
@@ -201,7 +205,9 @@ function interpretaRisposta(testo) {
   // se i lati sono invertiti, li rimetto in ordine
   if (pt.oSx.x > pt.oDx.x) { [pt.oSx, pt.oDx] = [pt.oDx, pt.oSx]; [bx.oSx, bx.oDx] = [bx.oDx, bx.oSx]; }
   if (pt.sx.x > pt.dx.x) [pt.sx, pt.dx] = [pt.dx, pt.sx];
-  const naso = punto(j.naso), bocca = punto(j.bocca);
+  const naso = punto(j.naso), bocca = punto(j.bocca), alto = punto(j.cranio_alto), jS = punto(j.mascella_sinistra), jD = punto(j.mascella_destra);
+  if (alto) pt.alto = alto;
+  if (jS && jD) { pt.jSx = jS.x <= jD.x ? jS : jD; pt.jDx = jS.x <= jD.x ? jD : jS; }
   if (naso) pt.naso = naso; if (bocca) pt.bocca = bocca;
   const vistaOk = ["frontale", "tre_quarti", "profilo", "dall_alto_o_basso"];
   return {
@@ -251,39 +257,73 @@ async function analizza(b) {
 
 /* ===== Geometria del volto (come nel video) =====
    Unità locali: r = raggio del cerchio, a = verso destra lungo la linea degli occhi,
-   b = verso il basso lungo l'asse del volto, origine nel centro del cerchio. */
+   b = verso il basso lungo l'asse del volto, origine nel centro del cerchio.
+   Tutto parte dai punti trovati dall'IA; ciò che Stefano sposta con le maniglie sta in g.par. */
 function geom(g) {
-  const W = g.w, H = g.h, p = g.pt, bx = g.bx || {};
+  const W = g.w, H = g.h, p = g.pt, bx = g.bx || {}, par = g.par || {};
   const P = q => ({ x: q.x * W / 1000, y: q.y * H / 1000 });
-  const e1 = P(p.oSx), e2 = P(p.oDx), sx = P(p.sx), dx = P(p.dx), men = P(p.mento);
   const dot = (a, b) => a.x * b.x + a.y * b.y;
+  const e1 = par.e1 || P(p.oSx), e2 = par.e2 || P(p.oDx), sx = P(p.sx), dx = P(p.dx);
+  const men = par.ch || P(p.mento);
   const dist = Math.max(1, Math.hypot(e2.x - e1.x, e2.y - e1.y));
-  const v = { x: (e2.x - e1.x) / dist, y: (e2.y - e1.y) / dist };
-  let u = { x: -v.y, y: v.x }; if (u.y < 0) u = { x: -u.x, y: -u.y };
+  const ang = par.ang !== undefined ? par.ang : Math.atan2(e2.y - e1.y, e2.x - e1.x);
+  const v = { x: Math.cos(ang), y: Math.sin(ang) };
+  const u = { x: -v.y, y: v.x };
   const m = { x: (e1.x + e2.x) / 2, y: (e1.y + e2.y) / 2 };
+  const BE = 0.55;
   const r1 = Math.abs(dot({ x: dx.x - sx.x, y: dx.y - sx.y }, v)) / 2;
   const r2 = Math.max(0, dot({ x: men.x - m.x, y: men.y - m.y }, u));
-  let r = r2 > 0 ? (r1 + clamp(r2, 0.6 * r1, 1.6 * r1)) / 2 : r1;
-  r = Math.max(r, 8);
-  const BE = 0.55;
-  const c = { x: m.x - BE * r * u.x, y: m.y - BE * r * u.y };
+  const alto = p.alto ? P(p.alto) : null;
+  const r3 = alto ? Math.max(0, dot({ x: m.x - alto.x, y: m.y - alto.y }, u)) / 1.55 : 0;
+  const est = [r1]; if (r2 > 0) est.push(clamp(r2, 0.6 * r1, 1.6 * r1)); if (r3 > 0) est.push(clamp(r3, 0.6 * r1, 1.6 * r1));
+  const rDef = Math.max(8, est.reduce((x, y) => x + y, 0) / est.length);
+  const r = par.r || rDef;
+  const c = par.c || { x: m.x - BE * rDef * u.x, y: m.y - BE * rDef * u.y };
   const L = (a, b) => ({ x: c.x + r * (a * v.x + b * u.x), y: c.y + r * (a * v.y + b * u.y) });
   const loc = q => { const d = { x: q.x - c.x, y: q.y - c.y }; return { a: dot(d, v) / r, b: dot(d, u) / r }; };
-  const bC = clamp(loc(men).b, 1.3, 1.8);
+  const bOf = s => (s - dot(c, u)) / r;
+  const bCraw = loc(men).b;
+  const bC = par.ch ? clamp(bCraw, 1.05, 2.6) : clamp(bCraw, 1.3, 1.8);
+  // occhi e linee del viso
   const rawW = (bx.oSx && bx.oDx) ? (Math.abs(bx.oSx.x1 - bx.oSx.x0) + Math.abs(bx.oDx.x1 - bx.oDx.x0)) / 2 * W / 1000 : 0;
   const rawH = (bx.oSx && bx.oDx) ? (Math.abs(bx.oSx.y1 - bx.oSx.y0) + Math.abs(bx.oDx.y1 - bx.oDx.y0)) / 2 * H / 1000 : 0;
-  const wr = rawW ? clamp(rawW / r, 0.3, 0.7) : clamp(dist / r / 2, 0.3, 0.7);
-  const hr = rawH ? clamp(rawH / r, 0.22, 0.5) : clamp(wr * 0.8, 0.22, 0.5);
-  const a1 = loc(e1).a, a2 = loc(e2).a;
-  const naso = p.naso ? clamp(loc(P(p.naso)).b, BE + 0.25 * (bC - BE), BE + 0.6 * (bC - BE)) : BE + 0.42 * (bC - BE);
-  const bocca = p.bocca ? clamp(loc(P(p.bocca)).b, BE + 0.55 * (bC - BE), BE + 0.88 * (bC - BE)) : BE + 0.72 * (bC - BE);
-  const cap = g.capelli ? { x0: g.capelli.x0 * W / 1000, x1: g.capelli.x1 * W / 1000, y0: g.capelli.y0 * H / 1000, y1: g.capelli.y1 * H / 1000 } : null;
-  return { W, H, r, c, v, u, L, BE, bC, wr, hr, a1, a2, naso, bocca, cap, ang: Math.atan2(v.y, v.x) * 180 / Math.PI };
+  const wr = par.wr || (rawW ? clamp(rawW / r, 0.3, 0.7) : clamp(dist / r / 2, 0.3, 0.7));
+  const hrDef = rawH ? clamp(rawH / r, 0.22, 0.5) : clamp(wr * 0.8, 0.22, 0.5);
+  const sMid = dot(m, u);
+  const sT = par.sT !== undefined ? par.sT : sMid - hrDef * r / 2;
+  const sC = par.sC !== undefined ? par.sC : sMid;
+  const sB = par.sB !== undefined ? par.sB : sMid + hrDef * r / 2;
+  const bT = bOf(sT), bCt = bOf(sC), bB = bOf(sB);
+  const hr = Math.max(0.15, bB - bT);
+  const l1 = loc(e1), l2 = loc(e2);
+  // mascella
+  const jl = par.jL ? loc(par.jL) : p.jSx ? loc(P(p.jSx)) : { a: -0.5, b: bC - 0.22 };
+  const jr = par.jR ? loc(par.jR) : p.jDx ? loc(P(p.jDx)) : { a: 0.5, b: bC - 0.22 };
+  const fixJ = (q, s) => ({ a: s * clamp(Math.abs(q.a), 0.3, 1.1), b: clamp(q.b, BE + 0.25, bC - 0.05) });
+  // naso e bocca
+  const nDef = p.naso ? clamp(loc(P(p.naso)).b, BE + 0.25 * (bC - BE), BE + 0.6 * (bC - BE)) : BE + 0.42 * (bC - BE);
+  const mDef = p.bocca ? clamp(loc(P(p.bocca)).b, BE + 0.55 * (bC - BE), BE + 0.88 * (bC - BE)) : BE + 0.72 * (bC - BE);
+  // orecchie
+  const earB = (BE + 0.03 + bC - 0.5) / 2;
+  // capelli
+  let hair;
+  if (par.hair) hair = par.hair;
+  else if (g.capelli) hair = { x0: clamp(g.capelli.x0 * W / 1000, c.x - 1.9 * r, c.x), x1: clamp(g.capelli.x1 * W / 1000, c.x, c.x + 1.9 * r), y0: clamp(g.capelli.y0 * H / 1000, c.y - 1.9 * r, c.y), y1: clamp(g.capelli.y1 * H / 1000, c.y, c.y + 2.8 * r) };
+  else hair = { x0: c.x - 1.3 * r, x1: c.x + 1.3 * r, y0: c.y - 1.35 * r, y1: c.y + 1.8 * r };
+  return {
+    W, H, r, c, v, u, L, loc, bOf, BE, bC, wr, hr, e1, e2, m, a1: l1.a, a2: l2.a, b1: l1.b, b2: l2.b, sT, sC, sB, bT, bCt, bB,
+    jL: fixJ(jl, -1), jR: fixJ(jr, 1),
+    naso: par.sNose !== undefined ? bOf(par.sNose) : nDef, bocca: par.sMouth !== undefined ? bOf(par.sMouth) : mDef,
+    nkN: par.nkN || { a: 0.44, b: bC + 0.5 }, nkS: par.nkS || { a: 1.35, b: bC + 0.85 },
+    earL: par.earL || { a: -0.96, b: earB }, earR: par.earR || { a: 0.96, b: earB }, earH: Math.max(0.35, bC - 0.5 - (BE + 0.03)),
+    hair, hl: par.hl !== undefined ? par.hl : -0.62, base: par.sBase !== undefined ? bOf(par.sBase) : 1.0,
+    ang: ang * 180 / Math.PI
+  };
 }
 
 /* Linee di ogni passo. S = stile (colore, spessore, opacità, etichette). */
 function forme(k, K, S) {
-  const { L, r, BE, bC, wr, hr, a1, a2 } = K;
+  const { L, r, BE, bC, wr, hr } = K;
   const f = n => n.toFixed(1), NE = 'vector-effect="non-scaling-stroke"';
   const pt = (a, b) => { const p = L(a, b); return f(p.x) + "," + f(p.y); };
   const lin = (aa, ba, ab, bb, dash) => `<path d="M${pt(aa, ba)}L${pt(ab, bb)}" ${dash ? 'stroke-dasharray="7 6"' : ""} ${NE}/>`;
@@ -293,56 +333,108 @@ function forme(k, K, S) {
   let o = "", lab = "";
   const lati = fn => fn(-1) + fn(1);
   if (k === 0) { const p = L(0, 0); o += `<circle cx="${f(p.x)}" cy="${f(p.y)}" r="${f(r)}" ${NE}/>`; }
-  else if (k === 1) { o += lin(0, -1.2, 0, bC + 0.45) + lin(-1.5, 1, 1.5, 1); }
+  else if (k === 1) { o += lin(0, -1.2, 0, bC + 0.45) + lin(-1.5, K.base, 1.5, K.base); }
   else if (k === 2) {
-    o += lati(s => trac(`M${pt(s * 0.835, BE)}Q${pt(s * 0.9, bC - 0.32)} ${pt(s * 0.5, bC - 0.22)}L${pt(0, bC)}`));
+    o += lati(s => { const J = s < 0 ? K.jL : K.jR; return trac(`M${pt(s * 0.835, BE)}Q${pt(s * ((0.835 + Math.abs(J.a)) / 2 + 0.2), J.b - 0.1)} ${pt(J.a, J.b)}L${pt(0, bC)}`); });
     const p = L(0, bC); o += `<circle cx="${f(p.x)}" cy="${f(p.y)}" r="${f(K.W / 300)}" fill="${S.c}" ${NE}/>`;
   }
-  else if (k === 3) { o += lati(s => trac(`M${pt(s * 0.5, bC - 0.4)}L${pt(s * 0.44, bC + 0.5)}Q${pt(s * 0.5, bC + 0.72)} ${pt(s * 1.35, bC + 0.85)}`)); }
+  else if (k === 3) { o += lati(s => trac(`M${pt(s * (K.nkN.a + 0.06), bC - 0.4)}L${pt(s * K.nkN.a, K.nkN.b)}Q${pt(s * (K.nkN.a + 0.06), K.nkN.b + 0.22)} ${pt(s * K.nkS.a, K.nkS.b)}`)); }
   else if (k === 4) {
-    const t = BE - hr / 2, bs = BE + hr / 2;
-    o += lin(-1.35, t, 1.35, t) + lin(-1.35, BE, 1.35, BE) + lin(-1.35, bs, 1.35, bs);
-    lab += etich(1.42, t, "altezza") + etich(1.42, BE, "centro") + etich(1.42, bs, "base");
+    o += lin(-1.35, K.bT, 1.35, K.bT) + lin(-1.35, K.bCt, 1.35, K.bCt) + lin(-1.35, K.bB, 1.35, K.bB);
+    lab += etich(1.42, K.bT, "altezza") + etich(1.42, K.bCt, "centro") + etich(1.42, K.bB, "base");
   }
   else if (k === 5) {
-    const am = (a1 + a2) / 2, rx = wr / 2 * r, ry = hr / 2 * r;
-    for (const a of [a1 - wr / 2, a1 + wr / 2, a2 - wr / 2, a2 + wr / 2]) o += lin(a, BE - hr / 2 - 0.14, a, BE + hr / 2 + 0.14);
-    for (const a of [a1, am, a2]) o += elli(a, BE, rx, ry);
-    for (const a of [a1, a2]) {
-      const p = L(a, BE); o += `<circle cx="${f(p.x)}" cy="${f(p.y)}" r="${f(0.42 * hr * r)}" ${NE}/>`;
-      o += trac(`M${pt(a - wr * 0.6, BE - hr / 2 - 0.12)}Q${pt(a, BE - hr / 2 - 0.3)} ${pt(a + wr * 0.6, BE - hr / 2 - 0.12)}`);
+    const rx = wr / 2 * r, ry = hr / 2 * r, am = (K.a1 + K.a2) / 2, bm = (K.b1 + K.b2) / 2;
+    for (const [a, b] of [[K.a1, K.b1], [K.a2, K.b2]]) {
+      o += lin(a - wr / 2, b - hr / 2 - 0.14, a - wr / 2, b + hr / 2 + 0.14) + lin(a + wr / 2, b - hr / 2 - 0.14, a + wr / 2, b + hr / 2 + 0.14);
+      o += elli(a, b, rx, ry);
+      const p = L(a, b); o += `<circle cx="${f(p.x)}" cy="${f(p.y)}" r="${f(0.42 * hr * r)}" ${NE}/>`;
+      o += trac(`M${pt(a - wr * 0.6, b - hr / 2 - 0.12)}Q${pt(a, b - hr / 2 - 0.3)} ${pt(a + wr * 0.6, b - hr / 2 - 0.12)}`);
+    }
+    o += elli(am, bm, rx, ry);
+  }
+  else if (k === 6) {
+    for (const E of [K.earL, K.earR]) {
+      const ca = E.a, cb = E.b, hh = K.earH / 2, w = ca < 0 ? -1 : 1;
+      o += trac(`M${pt(ca - w * 0.12, cb - hh)}C${pt(ca + w * 0.12, cb - hh - 0.08)} ${pt(ca + w * 0.14, cb + hh - 0.05)} ${pt(ca - w * 0.14, cb + hh)}`);
     }
   }
-  else if (k === 6) { o += lati(s => trac(`M${pt(s * 0.84, BE + 0.03)}C${pt(s * 1.08, BE - 0.05)} ${pt(s * 1.1, bC - 0.62)} ${pt(s * 0.82, bC - 0.5)}`)); }
   else if (k === 7) {
     o += lin(-0.45, K.naso, 0.45, K.naso, true) + lin(-0.45, K.bocca, 0.45, K.bocca, true);
     o += trac(`M${pt(-0.07, K.naso - 0.06)}Q${pt(0.0, K.naso + 0.04)} ${pt(0.08, K.naso - 0.02)}`);
     o += trac(`M${pt(-0.17, K.bocca)}Q${pt(0, K.bocca + 0.07)} ${pt(0.17, K.bocca)}`);
   }
   else if (k === 8) {
-    const q = K.cap;
-    if (q) { const w = q.x1 - q.x0, rx = Math.min(w / 2, q.y1 - q.y0); o += `<path d="M${f(q.x0)},${f(q.y1)}L${f(q.x0)},${f(q.y0 + rx)}A${f(w / 2)},${f(rx)} 0 0 1 ${f(q.x1)},${f(q.y0 + rx)}L${f(q.x1)},${f(q.y1)}" stroke-dasharray="9 7" ${NE}/>`; }
-    else o += elli(0, -0.1, 1.38 * r, 1.45 * r);
-    o += trac(`M${pt(-0.92, 0.45)}Q${pt(-0.55, -0.75)} ${pt(0.05, -0.62)}Q${pt(0.7, -0.5)} ${pt(0.92, 0.4)}`);
-    o += trac(`M${pt(0.05, -1.05)}Q${pt(0.1, -0.85)} ${pt(0.05, -0.62)}`);
-    lab += etich(0.55, -0.78, "attaccatura");
+    const q = K.hair, w = q.x1 - q.x0, rx = Math.min(w / 2, q.y1 - q.y0);
+    o += `<path d="M${f(q.x0)},${f(q.y1)}L${f(q.x0)},${f(q.y0 + rx)}A${f(w / 2)},${f(rx)} 0 0 1 ${f(q.x1)},${f(q.y0 + rx)}L${f(q.x1)},${f(q.y1)}" stroke-dasharray="9 7" ${NE}/>`;
+    o += trac(`M${pt(-0.92, 0.45)}Q${pt(-0.55, K.hl - 0.13)} ${pt(0.05, K.hl)}Q${pt(0.7, K.hl + 0.12)} ${pt(0.92, 0.4)}`);
+    o += trac(`M${pt(0.05, K.hl - 0.43)}Q${pt(0.1, K.hl - 0.23)} ${pt(0.05, K.hl)}`);
+    lab += etich(0.55, K.hl - 0.16, "attaccatura");
   }
   return `<g fill="none" stroke="${S.c}" stroke-opacity="${S.o}" stroke-width="${S.w}" stroke-linecap="round" stroke-linejoin="round">${o}</g>` +
     (lab ? `<g fill="${S.c}" font-size="${f(K.W / 36)}" font-weight="600" font-family="Inter,system-ui,sans-serif" stroke="#fff" stroke-width="3" paint-order="stroke">${lab}</g>` : "");
 }
 
-const NOMI_PUNTI = { oSx: "occhio", oDx: "occhio", sx: "lato viso", dx: "lato viso", mento: "mento" };
+/* Maniglie: i puntini bianchi che Stefano trascina, direttamente sulle linee blu del passo */
+function maniglie(i, K) {
+  const { L } = K, H = [];
+  const add = (id, p) => H.push({ id, x: p.x, y: p.y });
+  if (i === 0) { add("circC", K.c); add("circR", L(0.707, -0.707)); }
+  else if (i === 1) { add("baseB", L(1.5, K.base)); add("axT", L(0, -1.2)); }
+  else if (i === 2) { add("ch", L(0, K.bC)); add("jL", L(K.jL.a, K.jL.b)); add("jR", L(K.jR.a, K.jR.b)); }
+  else if (i === 3) { add("nkN", L(K.nkN.a, K.nkN.b)); add("nkS", L(K.nkS.a, K.nkS.b)); }
+  else if (i === 4) { add("lT", L(1.35, K.bT)); add("lC", L(1.35, K.bCt)); add("lB", L(1.35, K.bB)); }
+  else if (i === 5) { add("e1", L(K.a1, K.b1)); add("e2", L(K.a2, K.b2)); add("ew", L(K.a2 + K.wr / 2, K.b2)); }
+  else if (i === 6) { add("earL", L(K.earL.a, K.earL.b)); add("earR", L(K.earR.a, K.earR.b)); }
+  else if (i === 7) { add("noseB", L(0.45, K.naso)); add("mouthB", L(0.45, K.bocca)); }
+  else if (i === 8) {
+    const q = K.hair, rx = Math.min((q.x1 - q.x0) / 2, q.y1 - q.y0), yl = q.y0 + rx + (q.y1 - q.y0 - rx) / 2;
+    add("hT", { x: (q.x0 + q.x1) / 2, y: q.y0 }); add("hL", { x: q.x0, y: yl }); add("hR", { x: q.x1, y: yl }); add("hl", L(0.05, K.hl));
+  }
+  return H;
+}
+function applica(g, id, q, K) {
+  const par = g.par, dot = (a, b) => a.x * b.x + a.y * b.y, u = K.u, loc = K.loc(q);
+  const spostaLinee = (d) => { par.sT = K.sT + d; par.sC = K.sC + d; par.sB = K.sB + d; };
+  switch (id) {
+    case "circC": par.c = { x: q.x, y: q.y }; break;
+    case "circR": par.r = Math.max(10, Math.hypot(q.x - K.c.x, q.y - K.c.y)); break;
+    case "baseB": par.sBase = dot(q, u); break;
+    case "axT": { const dx = K.c.x - q.x, dy = K.c.y - q.y; if (dy > 5) par.ang = Math.atan2(-dx, dy); break; }
+    case "ch": par.ch = { x: q.x, y: q.y }; break;
+    case "jL": par.jL = { x: q.x, y: q.y }; break;
+    case "jR": par.jR = { x: q.x, y: q.y }; break;
+    case "nkN": par.nkN = { a: clamp(Math.abs(loc.a), 0.2, 1.2), b: clamp(loc.b, K.bC, K.bC + 1.6) }; break;
+    case "nkS": par.nkS = { a: clamp(Math.abs(loc.a), 0.5, 2.6), b: clamp(loc.b, K.bC, K.bC + 2) }; break;
+    case "lT": par.sT = dot(q, u); break;
+    case "lB": par.sB = dot(q, u); break;
+    case "lC": { const d = dot(q, u) - K.sC; par.sC = K.sC + d; par.e1 = { x: K.e1.x + u.x * d, y: K.e1.y + u.y * d }; par.e2 = { x: K.e2.x + u.x * d, y: K.e2.y + u.y * d }; break; }
+    case "e1": case "e2": {
+      const old = dot(K.m, u); par[id] = { x: q.x, y: q.y };
+      const n1 = par.e1 || K.e1, n2 = par.e2 || K.e2;
+      spostaLinee(dot({ x: (n1.x + n2.x) / 2, y: (n1.y + n2.y) / 2 }, u) - old); break;
+    }
+    case "ew": par.wr = clamp(2 * (loc.a - K.a2), 0.2, 0.95); break;
+    case "earL": par.earL = { a: clamp(loc.a, -1.6, -0.6), b: clamp(loc.b, 0.2, K.bC) }; break;
+    case "earR": par.earR = { a: clamp(loc.a, 0.6, 1.6), b: clamp(loc.b, 0.2, K.bC) }; break;
+    case "noseB": par.sNose = dot(q, u); break;
+    case "mouthB": par.sMouth = dot(q, u); break;
+    case "hT": par.hair = Object.assign({}, K.hair, { y0: Math.min(q.y, K.hair.y1 - 20) }); break;
+    case "hL": par.hair = Object.assign({}, K.hair, { x0: Math.min(q.x, K.hair.x1 - 40) }); break;
+    case "hR": par.hair = Object.assign({}, K.hair, { x1: Math.max(q.x, K.hair.x0 + 40) }); break;
+    case "hl": par.hl = clamp(loc.b, -1.1, 0.4); break;
+  }
+}
+
 function svgContenuto(g, i) {
   const K = geom(g), W = g.w, H = g.h;
   let s = "";
   s += strati.immagine ? `<image href="${g.img}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" opacity="${i === PASSI - 1 ? 0.85 : 0.4}"/>` : `<rect x="0" y="0" width="${W}" height="${H}" fill="#fff"/>`;
   for (let k = 0; k < Math.min(i, PASSI - 1); k++) s += forme(k, K, { c: GRIGIO, w: 1.6, o: i === PASSI - 1 ? 0.35 : 0.7, lab: false });
   if (i < PASSI - 1) s += forme(i, K, { c: BLU, w: 3.2, o: 1, lab: true });
-  if (strati.modifica) {
-    for (const [nome, q] of Object.entries(g.pt)) {
-      if (!NOMI_PUNTI[nome]) continue;
-      const x = q.x * W / 1000, y = q.y * H / 1000;
-      s += `<g data-p="${nome}" style="cursor:grab"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(W / 26).toFixed(1)}" fill="#D43B3B" fill-opacity="0.001"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(W / 62).toFixed(1)}" fill="#D43B3B" stroke="#fff" stroke-width="2.5" vector-effect="non-scaling-stroke"/></g>`;
+  if (strati.maniglie && i < PASSI - 1) {
+    for (const h of maniglie(i, K)) {
+      s += `<g data-p="${h.id}" style="cursor:grab"><circle cx="${h.x.toFixed(1)}" cy="${h.y.toFixed(1)}" r="${(W / 18).toFixed(1)}" fill="#fff" fill-opacity="0.001"/><circle cx="${h.x.toFixed(1)}" cy="${h.y.toFixed(1)}" r="${(W / 62).toFixed(1)}" fill="#fff" stroke="${BLU}" stroke-width="3.5" vector-effect="non-scaling-stroke"/></g>`;
     }
   }
   return s;
@@ -459,19 +551,19 @@ function schermataGuida() {
   }).join("");
   const ultimo = i === PASSI - 1;
   const lento = g.analisi.vista !== "frontale";
-  let banner = "";
-  if (!g.verificata) banner = `<div class="avviso" style="display:flex;flex-direction:column;gap:12px"><div><b>Controlla i puntini rossi.</b> Devono stare sui due occhi, sulla punta del mento e ai lati del viso, all'altezza degli occhi. Se sono fuori posto, trascinali con il dito: le guide si ricalcolano da sole.${lento ? " Il volto è girato: qui conviene guardare con più attenzione." : ""}</div><button class="btn pieno" data-act="verificato">Va bene così</button></div>`;
+  const banner = lento ? `<div class="avviso">Il volto è girato: il metodo del video è per i volti frontali, quindi qui le linee sono meno precise. Aggiustale tu con i puntini bianchi.</div>` : "";
   return `<div class="screen">
     <div class="top"><button class="indietro" data-act="home">${IC.indietro}Indietro</button><span class="titolo">${esc(maiusc(g.analisi.soggetto))}</span><span class="lato dx">Passo ${i + 1} di ${PASSI}</span></div>
     <div class="barra">${barra}</div>
     <div class="main" style="padding-top:28px">
       <div class="card" style="flex:1 1 560px;max-width:640px;padding:20px;display:flex;flex-direction:column;gap:12px">
         <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <button class="pill ${strati.modifica ? "on" : ""}" data-act="strato" data-v="modifica" aria-pressed="${strati.modifica}">Correggi i punti</button>
+          <button class="pill ${strati.maniglie ? "on" : ""}" data-act="strato" data-v="maniglie" aria-pressed="${strati.maniglie}">Puntini</button>
           <button class="pill ${strati.immagine ? "on" : ""}" data-act="strato" data-v="immagine" aria-pressed="${strati.immagine}">Immagine</button>
+          <button class="pill" data-act="ripristina">Ripristina le guide</button>
         </div>
-        <svg id="sv" viewBox="0 0 ${g.w} ${g.h}" style="width:100%;height:auto;max-height:calc(100vh - 250px);display:block;touch-action:${strati.modifica ? "none" : "auto"};background:#fff;border:1px solid #E3E2DE;border-radius:8px" role="img" aria-label="Immagine con le linee guida del passo"><g id="sg">${svgContenuto(g, i)}</g></svg>
-        <p class="nota">Linee blu: quelle da disegnare in questo passo. Linee grigie: i passi già fatti. Sono guide: se qualcosa non ti torna, fidati del tuo occhio.</p>
+        <svg id="sv" viewBox="0 0 ${g.w} ${g.h}" style="width:100%;height:auto;max-height:calc(100vh - 250px);display:block;touch-action:${strati.maniglie && i < PASSI - 1 ? "none" : "auto"};background:#fff;border:1px solid #E3E2DE;border-radius:8px" role="img" aria-label="Immagine con le linee guida del passo"><g id="sg">${svgContenuto(g, i)}</g></svg>
+        <p class="nota">Linee blu: quelle da disegnare in questo passo. Linee grigie: i passi già fatti. <b>Trascina i puntini bianchi</b> per adattare le linee al disegno: quello che sposti resta salvato. Sono guide: se qualcosa non ti torna, fidati del tuo occhio.</p>
       </div>
       <div style="flex:1 1 420px;max-width:536px;display:flex;flex-direction:column;gap:16px">
         ${banner}
@@ -511,16 +603,16 @@ function ridisegnaSvg() {
 }
 
 /* ===== Azioni ===== */
-function apriGuida(id) { const g = guide.find(x => x.id === id); if (!g) return; corrente = g; strati = { immagine: true, modifica: !g.verificata }; vai("guida"); }
+function apriGuida(id) { const g = guide.find(x => x.id === id); if (!g) return; corrente = g; strati = { immagine: true, maniglie: true }; vai("guida"); }
 function creaGuida() {
   const b = bozza; if (b.stato !== "pronta") return;
   const g = {
     id: String(Date.now()), data: new Date().toLocaleDateString("it-IT", { day: "numeric", month: "long" }),
     img: b.img, w: b.w, h: b.h, pt: b.dati.pt, bx: b.dati.bx, capelli: b.dati.capelli,
     analisi: { soggetto: b.dati.soggetto, difficolta: b.dati.difficolta, vista: b.dati.vista },
-    diam: diametroCm(b.foglio, b.largAltro), passo: 0, finita: false, verificata: false
+    diam: diametroCm(b.foglio, b.largAltro), passo: 0, finita: false, par: {}
   };
-  guide.unshift(g); salvaGuide(); corrente = g; strati = { immagine: true, modifica: true };
+  guide.unshift(g); salvaGuide(); corrente = g; strati = { immagine: true, maniglie: true };
   bozza = nuovaBozza(); vai("guida");
 }
 function vaiPasso(n) { corrente.passo = clamp(n, 0, PASSI - 1); salvaGuide(); disegna(); window.scrollTo(0, 0); }
@@ -540,7 +632,7 @@ appEl.addEventListener("click", ev => {
   else if (a === "foglio") { bozza.foglio = el.dataset.v; disegna(); }
   else if (a === "crea") creaGuida();
   else if (a === "strato") { strati[el.dataset.v] = !strati[el.dataset.v]; disegna(); }
-  else if (a === "verificato") { corrente.verificata = true; strati.modifica = false; salvaGuide(); disegna(); }
+  else if (a === "ripristina") { if (confirm("Rimettere le guide come le ho calcolate io?")) { corrente.par = {}; salvaGuide(); disegna(); } }
   else if (a === "passo") vaiPasso(+el.dataset.i);
   else if (a === "prec") vaiPasso(corrente.passo - 1);
   else if (a === "succ") {
@@ -572,7 +664,7 @@ appEl.addEventListener("pointermove", ev => {
   const m = svg.getScreenCTM(); if (!m) return;
   const q = svg.createSVGPoint(); q.x = ev.clientX; q.y = ev.clientY;
   const l = q.matrixTransform(m.inverse());
-  corrente.pt[trascina] = { x: clamp(l.x / corrente.w * 1000, 0, 1000), y: clamp(l.y / corrente.h * 1000, 0, 1000) };
+  applica(corrente, trascina, { x: clamp(l.x, 0, corrente.w), y: clamp(l.y, 0, corrente.h) }, geom(corrente));
   ridisegnaSvg();
 });
 const fineTrascina = () => { if (trascina) { trascina = null; salvaGuide(); } };
