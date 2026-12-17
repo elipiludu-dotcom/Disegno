@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F6F6F5">
+<title>Disegno - prova video</title>
+<link rel="icon" href="icons/icon-192.png">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;background:#F6F6F5;color:#1B1B1B;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button{font-family:inherit;color:inherit;cursor:pointer}
+.top{height:72px;padding:0 40px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #DAD9D5}
+.top a{color:#1B1B1B;font-size:17px;font-weight:500;text-decoration:none;min-width:120px}
+.top .t{font-size:20px;font-weight:600}
+.main{display:flex;gap:40px;padding:28px 40px;align-items:flex-start;justify-content:center;flex-wrap:wrap}
+.vista{position:relative;background:#fff;border:1px solid #DAD9D5;border-radius:14px;overflow:hidden;line-height:0}
+.vista canvas{display:block;width:100%;height:auto}
+.vuota{width:560px;max-width:100%;height:420px;display:flex;align-items:center;justify-content:center;line-height:1.4;color:#8A8A86;font-size:17px;text-align:center;padding:20px}
+.lat{width:400px;max-width:100%;display:flex;flex-direction:column;gap:14px}
+.btn{display:flex;align-items:center;justify-content:center;height:56px;padding:0 26px;border-radius:10px;border:1.5px solid #1B1B1B;background:transparent;font-size:17px;font-weight:600}
+.btn.pieno{background:#1B1B1B;color:#fff}
+.btn[disabled]{opacity:.35}
+.riga{display:flex;gap:10px}
+.riga .btn{flex:1;padding:0 10px}
+.pill{height:44px;padding:0 18px;border-radius:22px;border:1.5px solid #1B1B1B;background:#fff;font-size:15px;font-weight:600}
+.pill.on{background:#1B1B1B;color:#fff}
+.pills{display:flex;gap:8px;flex-wrap:wrap}
+.nota{font-size:15px;line-height:1.45;color:#5C5C5C}
+.avviso{font-size:16px;line-height:1.45;padding:14px 16px;border:1.5px solid #1B1B1B;border-radius:10px;background:#fff}
+label.sl{font-size:15px;color:#5C5C5C;display:flex;flex-direction:column;gap:6px}
+input[type=range]{width:100%;height:32px}
+input[type=file]{display:none}
+.tempo{font-size:14px;color:#5C5C5C;display:flex;justify-content:space-between}
+</style>
+</head>
+<body>
+<div class="top"><a href="index.html">&larr; Disegno</a><span class="t">Prova video</span><span style="min-width:120px"></span></div>
+<div class="main">
+  <div class="vista" id="vista" style="width:600px;max-width:100%"><div class="vuota">Scegli un'immagine: il disegno si farà vedere mentre viene tracciato</div></div>
+  <div class="lat" id="lat"></div>
+</div>
+<script>
+"use strict";
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const MAXLATO = 800;      // lato massimo dell'immagine di lavoro
+const DURATA = 90;        // secondi di un video a velocità "Normale"
+
+let V = {
+  img: null, w: 0, h: 0, tipo: "auto", dettaglio: 50, tipoUsato: "",
+  stato: "vuota", errore: "", lin: null, orig: null,
+  paths: [], offs: null, total: 0, p: 0, play: false, vel: 1, sotto: false, fade: 0, n: 0,
+  skel: null, drawnP: 0, ms: 0
+};
+
+/* ---------- 1. i tratti dell'immagine ---------- */
+function calcolaLinee() {
+  const w = V.w, h = V.h, n = w * h;
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(V.orig, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h).data;
+  const G = new Float32Array(n); let chiari = 0, sat = 0;
+  for (let i = 0, p = 0; i < n; i++, p += 4) {
+    const r = d[p], gg = d[p + 1], b = d[p + 2];
+    G[i] = 0.299 * r + 0.587 * gg + 0.114 * b;
+    if (G[i] > 200) chiari++;
+    sat += Math.max(r, gg, b) - Math.min(r, gg, b);
+  }
+  let tipo = V.tipo;
+  if (tipo === "auto") tipo = (chiari / n > 0.72 && sat / n < 30) ? "linee" : "colori";
+  V.tipoUsato = tipo;
+  const T = V.dettaglio / 100;
+  const A = new Uint8ClampedArray(n);
+  if (tipo === "linee") {
+    const soglia = 250 - 60 * (1 - T) - 10, larg = 140;
+    for (let i = 0; i < n; i++) A[i] = Math.max(0, Math.min(255, (soglia - G[i]) / larg * 255));
+  } else {
+    const B = new Float32Array(n);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let s = 0, k = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const yy = y + dy, xx = x + dx; if (yy < 0 || xx < 0 || yy >= h || xx >= w) continue;
+        s += G[yy * w + xx]; k++;
+      }
+      B[y * w + x] = s / k;
+    }
+    const soglia = 70 - 55 * T, larg = 45;
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      const gx = -B[i - w - 1] - 2 * B[i - 1] - B[i + w - 1] + B[i - w + 1] + 2 * B[i + 1] + B[i + w + 1];
+      const gy = -B[i - w - 1] - 2 * B[i - w] - B[i - w + 1] + B[i + w - 1] + 2 * B[i + w] + B[i + w + 1];
+      const m = Math.sqrt(gx * gx + gy * gy) / 4;
+      A[i] = Math.max(0, Math.min(255, (m - soglia) / larg * 255));
+    }
+  }
+  const out = document.createElement("canvas"); out.width = w; out.height = h;
+  const og = out.getContext("2d"); const id = og.createImageData(w, h);
+  for (let i = 0, p = 0; i < n; i++, p += 4) { id.data[p] = 38; id.data[p + 1] = 38; id.data[p + 2] = 38; id.data[p + 3] = A[i]; }
+  og.putImageData(id, 0, 0);
+  V.lin = out;
+  return A;
+}
+
+/* ---------- 2. assottigliare i tratti (scheletro) ---------- */
+function assottiglia(B, w, h) {
+  const del = []; let cambiato = true, giri = 0;
+  while (cambiato && giri++ < 40) {
+    cambiato = false;
+    for (let pass = 0; pass < 2; pass++) {
+      del.length = 0;
+      for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+        const i = y * w + x; if (!B[i]) continue;
+        const p2 = B[i - w], p3 = B[i - w + 1], p4 = B[i + 1], p5 = B[i + w + 1], p6 = B[i + w], p7 = B[i + w - 1], p8 = B[i - 1], p9 = B[i - w - 1];
+        const s = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9; if (s < 2 || s > 6) continue;
+        const a = (!p2 && p3) + (!p3 && p4) + (!p4 && p5) + (!p5 && p6) + (!p6 && p7) + (!p7 && p8) + (!p8 && p9) + (!p9 && p2);
+        if (a !== 1) continue;
+        if (pass === 0) { if (p2 * p4 * p6 || p4 * p6 * p8) continue; }
+        else { if (p2 * p4 * p8 || p2 * p6 * p8) continue; }
+        del.push(i);
+      }
+      if (del.length) { cambiato = true; for (let k = 0; k < del.length; k++) B[del[k]] = 0; }
+    }
+  }
+}
+
+/* ---------- 3. dallo scheletro ai tratti (da seguire con la matita) ---------- */
+function tracciaTratti(B, w, h) {
+  const n = w * h, vis = new Uint8Array(n);
+  const DX = [-1, 0, 1, -1, 1, -1, 0, 1], DY = [-1, -1, -1, 0, 0, 1, 1, 1];
+  const nb = i => { const x = i % w, y = (i - x) / w; let c = 0; for (let k = 0; k < 8; k++) { const xx = x + DX[k], yy = y + DY[k]; if (xx >= 0 && yy >= 0 && xx < w && yy < h && B[yy * w + xx]) c++; } return c; };
+  const paths = [];
+  const cammina = s => {
+    const pts = [s]; vis[s] = 1; let cur = s;
+    for (let guard = 0; guard < 200000; guard++) {
+      const cx = cur % w, cy = (cur - cx) / w;
+      let dirx = 0, diry = 0;
+      if (pts.length > 1) { const q = pts[Math.max(0, pts.length - 7)]; const qx = q % w, qy = (q - qx) / w; dirx = cx - qx; diry = cy - qy; const L = Math.hypot(dirx, diry) || 1; dirx /= L; diry /= L; }
+      let best = -1, bs = -9;
+      for (let k = 0; k < 8; k++) {
+        const xx = cx + DX[k], yy = cy + DY[k]; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+        const j = yy * w + xx; if (!B[j] || vis[j]) continue;
+        const L = Math.hypot(DX[k], DY[k]);
+        const sc = (DX[k] * dirx + DY[k] * diry) / L - (k === 1 || k === 3 || k === 4 || k === 6 ? 0 : 0.05);
+        if (sc > bs) { bs = sc; best = j; }
+      }
+      if (best < 0) {
+        // si ferma: se tocca un tratto già fatto, si collega a quello
+        for (let k = 0; k < 8; k++) {
+          const xx = cx + DX[k], yy = cy + DY[k]; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+          const j = yy * w + xx;
+          if (B[j] && vis[j] && pts.lastIndexOf(j) < pts.length - 4) { pts.push(j); break; }
+        }
+        break;
+      }
+      pts.push(best); vis[best] = 1; cur = best;
+    }
+    return pts;
+  };
+  const fine = [];
+  for (let i = 0; i < n; i++) if (B[i] && nb(i) === 1) fine.push(i);
+  const salva = pts => {
+    if (pts.length < 5) return;
+    // lisciatura leggera
+    const xy = new Float32Array(pts.length * 2);
+    for (let k = 0; k < pts.length; k++) {
+      let sx = 0, sy = 0, c = 0;
+      for (let m = -2; m <= 2; m++) { const q = pts[Math.min(pts.length - 1, Math.max(0, k + m))]; sx += q % w; sy += Math.floor(q / w); c++; }
+      xy[2 * k] = sx / c + 0.5; xy[2 * k + 1] = sy / c + 0.5;
+    }
+    paths.push(xy);
+  };
+  fine.forEach(s => { if (!vis[s]) salva(cammina(s)); });
+  for (let i = 0; i < n; i++) if (B[i] && !vis[i]) salva(cammina(i));
+  return paths;
+}
+
+/* ---------- 4. ordine di disegno ---------- */
+function ordina(paths) {
+  const info = paths.map(xy => {
+    let len = 0, y0 = 1e9; const m = xy.length / 2;
+    for (let k = 1; k < m; k++) len += Math.hypot(xy[2 * k] - xy[2 * k - 2], xy[2 * k + 1] - xy[2 * k - 1]);
+    for (let k = 0; k < m; k++) y0 = Math.min(y0, xy[2 * k + 1]);
+    return { xy, len, y0 };
+  });
+  const tot = info.reduce((s, p) => s + p.len, 0);
+  const per = info.slice().sort((a, b) => b.len - a.len);
+  let acc = 0; const tier = new Map();
+  per.forEach(p => { tier.set(p, acc < tot * 0.5 ? 0 : (acc < tot * 0.8 ? 1 : 2)); acc += p.len; });
+  const out = []; let cx = 0, cy = 0, primo = true;
+  for (let t = 0; t < 3; t++) {
+    let rest = info.filter(p => tier.get(p) === t);
+    while (rest.length) {
+      let bi = 0, bd = 1e18, rev = false;
+      if (primo || t === 0 && out.length === 0) { // si parte dall'alto
+        for (let i = 0; i < rest.length; i++) if (rest[i].y0 < bd) { bd = rest[i].y0; bi = i; }
+        primo = false;
+      } else {
+        for (let i = 0; i < rest.length; i++) {
+          const xy = rest[i].xy, m = xy.length / 2;
+          const d0 = (xy[0] - cx) ** 2 + (xy[1] - cy) ** 2, d1 = (xy[2 * m - 2] - cx) ** 2 + (xy[2 * m - 1] - cy) ** 2;
+          if (d0 < bd) { bd = d0; bi = i; rev = false; }
+          if (d1 < bd) { bd = d1; bi = i; rev = true; }
+        }
+      }
+      const p = rest[bi]; rest[bi] = rest[rest.length - 1]; rest.pop();
+      let xy = p.xy;
+      if (rev) { const m = xy.length / 2, r = new Float32Array(xy.length); for (let k = 0; k < m; k++) { r[2 * k] = xy[2 * (m - 1 - k)]; r[2 * k + 1] = xy[2 * (m - 1 - k) + 1]; } xy = r; }
+      out.push(xy); cx = xy[xy.length - 2]; cy = xy[xy.length - 1];
+    }
+  }
+  return out;
+}
+
+function preparaPercorsi(lista) {
+  V.paths = lista.map(xy => {
+    const m = xy.length / 2, cum = new Float32Array(m);
+    for (let k = 1; k < m; k++) cum[k] = cum[k - 1] + Math.hypot(xy[2 * k] - xy[2 * k - 2], xy[2 * k + 1] - xy[2 * k - 1]);
+    return { xy, cum, len: cum[m - 1], m };
+  });
+  V.offs = new Float64Array(V.paths.length); let o = 0;
+  V.paths.forEach((p, i) => { V.offs[i] = o; o += p.len; });
+  V.total = o;
+}
+
+/* ---------- 5. disegno animato ---------- */
+function cercaPercorso(p) { // ultimo percorso con offs <= p
+  let a = 0, b = V.paths.length - 1;
+  while (a < b) { const m = (a + b + 1) >> 1; if (V.offs[m] <= p) a = m; else b = m - 1; }
+  return a;
+}
+function puntoSu(path, d) {
+  const { xy, cum, m } = path; let a = 0, b = m - 1;
+  while (a < b) { const k = (a + b + 1) >> 1; if (cum[k] <= d) a = k; else b = k - 1; }
+  if (a >= m - 1) return [xy[2 * m - 2], xy[2 * m - 1], m - 1];
+  const t = (d - cum[a]) / ((cum[a + 1] - cum[a]) || 1);
+  return [xy[2 * a] + (xy[2 * a + 2] - xy[2 * a]) * t, xy[2 * a + 1] + (xy[2 * a + 3] - xy[2 * a + 1]) * t, a];
+}
+function tracciaIntervallo(g, p0, p1) {
+  if (p1 <= p0 || !V.paths.length) return;
+  g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = "#262626"; g.lineWidth = Math.max(1.7, V.w / 420);
+  for (let i = cercaPercorso(p0); i < V.paths.length && V.offs[i] < p1; i++) {
+    const P = V.paths[i], a = Math.max(0, p0 - V.offs[i]), b = Math.min(P.len, p1 - V.offs[i]);
+    if (b <= a) continue;
+    const s = puntoSu(P, a), e = puntoSu(P, b);
+    g.beginPath(); g.moveTo(s[0], s[1]);
+    for (let k = s[2] + 1; k <= e[2]; k++) g.lineTo(P.xy[2 * k], P.xy[2 * k + 1]);
+    g.lineTo(e[0], e[1]); g.stroke();
+  }
+}
+function aggiornaSkel(p) {
+  const g = V.skel.getContext("2d");
+  if (p < V.drawnP) { g.clearRect(0, 0, V.w, V.h); V.drawnP = 0; }
+  tracciaIntervallo(g, V.drawnP, p); V.drawnP = p;
+}
+function mostra() {
+  const cv = document.getElementById("cv"); if (!cv) return;
+  const g = cv.getContext("2d"), w = V.w, h = V.h;
+  g.fillStyle = "#fff"; g.fillRect(0, 0, w, h);
+  if (V.sotto) { g.globalAlpha = 0.2; g.drawImage(V.orig, 0, 0, w, h); g.globalAlpha = 1; }
+  if (V.fade > 0) { g.globalAlpha = 1 - V.fade; g.drawImage(V.skel, 0, 0); g.globalAlpha = V.fade; g.drawImage(V.lin, 0, 0); g.globalAlpha = 1; }
+  else g.drawImage(V.skel, 0, 0);
+  if (V.paths.length && V.p < V.total) { // la punta della matita
+    const i = cercaPercorso(V.p), pt = puntoSu(V.paths[i], V.p - V.offs[i]);
+    g.beginPath(); g.arc(pt[0], pt[1], Math.max(4, w / 160), 0, 7); g.fillStyle = "rgba(47,111,222,.25)"; g.fill();
+    g.beginPath(); g.arc(pt[0], pt[1], Math.max(2, w / 320), 0, 7); g.fillStyle = "#2F6FDE"; g.fill();
+  }
+  const sl = document.getElementById("sl"); if (sl && document.activeElement !== sl) sl.value = V.total ? Math.round(V.p / V.total * 1000) : 0;
+  const t = document.getElementById("tm"); if (t) t.textContent = tempo();
+}
+function secTot() { return DURATA / V.vel; }
+function tempo() { const f = V.total ? V.p / V.total : 0, T = DURATA; const m = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0"); return m(f * T) + " / " + m(T); }
+
+let ultimo = 0;
+function ciclo(ts) {
+  if (!V.play) { ultimo = 0; return; }
+  const dt = ultimo ? Math.min(0.1, (ts - ultimo) / 1000) : 0; ultimo = ts;
+  if (V.p < V.total) {
+    V.p = Math.min(V.total, V.p + V.total / DURATA * V.vel * dt);
+    aggiornaSkel(V.p);
+    if (V.p >= V.total) { V.fadeAvvio = ts; }
+  } else if (V.fade < 1) {
+    V.fade = Math.min(1, (ts - V.fadeAvvio) / 1500);
+    if (V.fade >= 1) { V.play = false; disegna(); return; }
+  }
+  mostra();
+  requestAnimationFrame(ciclo);
+}
+function vai(p) { // sposta a un punto del video
+  V.p = Math.max(0, Math.min(V.total, p)); V.fade = V.p >= V.total ? 1 : 0;
+  aggiornaSkel(V.p); mostra();
+}
+
+/* ---------- schermata ---------- */
+function disegna() {
+  const vista = document.getElementById("vista"), lat = document.getElementById("lat");
+  const pronta = V.stato === "pronta";
+  if (V.img) {
+    vista.style.width = Math.min(600, V.w) + "px";
+    let cv = document.getElementById("cv");
+    if (!cv) { vista.innerHTML = '<canvas id="cv"></canvas>'; cv = document.getElementById("cv"); }
+    cv.width = V.w; cv.height = V.h;
+    if (V.stato === "lavoro") { const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, V.w, V.h); g.fillStyle = "#5C5C5C"; g.font = "22px system-ui"; g.textAlign = "center"; g.fillText("Preparo il disegno…", V.w / 2, V.h / 2); }
+    else if (pronta) mostra();
+  }
+  let h = `<label class="btn ${V.img ? "" : "pieno"}" for="f" style="cursor:pointer">${V.img ? "Cambia immagine" : "Scegli un'immagine"}</label><input type="file" id="f" accept="image/*">`;
+  if (V.stato === "errore") h += `<div class="avviso">${esc(V.errore)}</div>`;
+  if (pronta) {
+    const fin = V.p >= V.total && V.fade >= 1;
+    h += `<div class="riga"><button class="btn pieno" data-a="play">${V.play ? "Pausa" : (fin ? "Rivedi dall'inizio" : (V.p > 0 ? "Continua" : "Avvia il video"))}</button><button class="btn" data-a="indietro">&#8634; 10 s</button></div>`;
+    h += `<div><input type="range" id="sl" min="0" max="1000" value="${V.total ? Math.round(V.p / V.total * 1000) : 0}"><div class="tempo"><span id="tm">${tempo()}</span><span>velocità x${V.vel}</span></div></div>`;
+    h += `<div class="pills">` + [[0.5, "Lento"], [1, "Normale"], [2, "Veloce"], [4, "Velocissimo"]].map(([v, n]) => `<button class="pill ${V.vel === v ? "on" : ""}" data-a="vel" data-v="${v}">${n}</button>`).join("") + `</div>`;
+    h += `<div class="pills"><button class="pill ${V.sotto ? "on" : ""}" data-a="sotto">Immagine originale sotto</button><button class="pill" data-a="fine">Vai alla fine</button></div>`;
+  }
+  if (V.img) {
+    h += `<div class="pills"><button class="pill ${V.tipo === "auto" ? "on" : ""}" data-a="tipo" data-v="auto">Tipo: automatico</button><button class="pill ${V.tipo === "linee" ? "on" : ""}" data-a="tipo" data-v="linee">A linee</button><button class="pill ${V.tipo === "colori" ? "on" : ""}" data-a="tipo" data-v="colori">A colori</button></div>`;
+    h += `<label class="sl">Quanti dettagli nel disegno (ora: ${esc(V.tipoUsato === "linee" ? "immagine a linee" : "immagine a colori")})<input type="range" id="det" min="0" max="100" value="${V.dettaglio}"></label>`;
+  }
+  if (pronta) h += `<div class="nota">${V.paths.length} tratti, preparati in ${(V.ms / 1000).toFixed(1)} s. L'ordine è: prima i tratti lunghi e grandi, dall'alto in basso, poi quelli medi, poi i dettagli piccoli. Alla fine compare il disegno completo.</div>`;
+  if (!V.img) h += `<div class="nota">Pagina di prova: carica un'immagine e guarda il disegno che si traccia da solo. Non serve il servizio IA: funziona subito, anche senza collegamento.</div>`;
+  lat.innerHTML = h;
+  const f = document.getElementById("f"); if (f) f.onchange = e => carica(e.target.files[0]);
+  const det = document.getElementById("det"); if (det) det.onchange = e => { V.dettaglio = +e.target.value; prepara(); };
+  const sl = document.getElementById("sl");
+  if (sl) { sl.oninput = e => { V.play = false; vai(+e.target.value / 1000 * V.total); }; sl.onchange = () => disegna(); }
+}
+
+function prepara() {
+  V.stato = "lavoro"; V.play = false; disegna();
+  setTimeout(() => {
+    try {
+      const t0 = performance.now();
+      const A = calcolaLinee(), n = V.w * V.h, B = new Uint8Array(n);
+      for (let i = 0; i < n; i++) B[i] = A[i] > 110 ? 1 : 0;
+      assottiglia(B, V.w, V.h);
+      const tr = tracciaTratti(B, V.w, V.h);
+      if (tr.length < 3) { V.stato = "errore"; V.errore = "Non trovo abbastanza tratti in questa immagine. Prova con il cursore dei dettagli o cambia il tipo."; return disegna(); }
+      preparaPercorsi(ordina(tr));
+      V.skel = document.createElement("canvas"); V.skel.width = V.w; V.skel.height = V.h; V.drawnP = 0; V.p = 0; V.fade = 0;
+      V.ms = performance.now() - t0; V.stato = "pronta";
+    } catch (e) { V.stato = "errore"; V.errore = "Qualcosa non ha funzionato: " + e.message; }
+    disegna();
+  }, 30);
+}
+
+async function carica(file) {
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  try {
+    const im = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    let w = im.naturalWidth, h = im.naturalHeight; const k = Math.min(1, MAXLATO / Math.max(w, h));
+    w = Math.round(w * k); h = Math.round(h * k);
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(im, 0, 0, w, h);
+    V.orig = c; V.img = true; V.w = w; V.h = h; V.errore = "";
+    const cv = document.getElementById("cv"); if (cv) cv.remove();
+    prepara();
+  } catch (e) { V.stato = "errore"; V.errore = "Non riesco ad aprire questa immagine."; disegna(); }
+  finally { URL.revokeObjectURL(url); }
+}
+
+document.addEventListener("click", ev => {
+  const el = ev.target.closest("[data-a]"); if (!el || el.disabled) return;
+  const a = el.dataset.a;
+  if (a === "play") {
+    if (V.play) { V.play = false; disegna(); return; }
+    if (V.p >= V.total && V.fade >= 1) vai(0);
+    V.play = true; ultimo = 0; disegna(); requestAnimationFrame(ciclo);
+  }
+  else if (a === "indietro") vai(V.p - V.total / DURATA * 10);
+  else if (a === "fine") { V.play = false; vai(V.total); disegna(); }
+  else if (a === "vel") { V.vel = +el.dataset.v; disegna(); }
+  else if (a === "sotto") { V.sotto = !V.sotto; disegna(); }
+  else if (a === "tipo") { V.tipo = el.dataset.v; prepara(); }
+});
+disegna();
+window.__V = () => V; window.__vai = vai;
+</script>
+</body>
+</html>
