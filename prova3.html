@@ -8,54 +8,73 @@
 <link rel="icon" href="icons/icon-192.png">
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;background:#F6F6F5;color:#1B1B1B;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-button{font-family:inherit;color:inherit;cursor:pointer}
-.top{height:72px;padding:0 40px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #DAD9D5}
-.top a{color:#1B1B1B;font-size:17px;font-weight:500;text-decoration:none;min-width:120px}
-.top .t{font-size:20px;font-weight:600}
-.main{display:flex;gap:40px;padding:28px 40px;align-items:flex-start;justify-content:center;flex-wrap:wrap}
-.vista{position:relative;background:#fff;border:1px solid #DAD9D5;border-radius:14px;overflow:hidden;line-height:0}
-.vista canvas{display:block;width:100%;height:auto}
-.vuota{width:560px;max-width:100%;height:420px;display:flex;align-items:center;justify-content:center;line-height:1.4;color:#8A8A86;font-size:17px;text-align:center;padding:20px}
-.lat{width:400px;max-width:100%;display:flex;flex-direction:column;gap:14px}
-.btn{display:flex;align-items:center;justify-content:center;height:56px;padding:0 26px;border-radius:10px;border:1.5px solid #1B1B1B;background:transparent;font-size:17px;font-weight:600}
-.btn.pieno{background:#1B1B1B;color:#fff}
-.btn[disabled]{opacity:.35}
-.riga{display:flex;gap:10px}
-.riga .btn{flex:1;padding:0 10px}
-.pill{height:44px;padding:0 18px;border-radius:22px;border:1.5px solid #1B1B1B;background:#fff;font-size:15px;font-weight:600}
+html,body{margin:0;height:100%;background:#F6F6F5;color:#1B1B1B;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+button,label{font-family:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.app{height:100vh;height:100dvh;display:flex;flex-direction:column}
+.barra{flex:none;height:56px;padding:0 18px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #DAD9D5;gap:10px}
+.barra a{color:#1B1B1B;font-size:17px;font-weight:500;text-decoration:none}
+.barra .dx{display:flex;gap:8px}
+.tb{height:40px;padding:0 16px;border-radius:20px;border:1.5px solid #1B1B1B;background:#fff;font-size:15px;font-weight:600;display:flex;align-items:center}
+.tb.on{background:#1B1B1B;color:#fff}
+.corpo{flex:1;min-height:0;display:flex;gap:16px;padding:12px 16px}
+.vista{flex:1;min-width:0;min-height:0;background:#fff;border:1px solid #DAD9D5;border-radius:14px;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.vista canvas{width:100%;height:100%;object-fit:contain;display:block}
+.grande{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;width:100%;height:100%;font-size:22px;font-weight:600;text-align:center;padding:20px}
+.grande small{font-size:16px;font-weight:400;color:#5C5C5C}
+.pannello{flex:none;width:340px;display:flex;flex-direction:column;gap:12px;overflow-y:auto;min-height:0}
+@media (orientation:portrait){
+  .corpo{flex-direction:column}
+  .pannello{width:100%;max-height:46%}
+}
+.btn{display:flex;align-items:center;justify-content:center;min-height:60px;padding:0 20px;border-radius:12px;border:2px solid #1B1B1B;background:#fff;font-size:20px;font-weight:700;width:100%}
+.btn.pieno{background:#1B1B1B;color:#fff;min-height:76px;font-size:22px}
+.btn.med{min-height:60px}
+.btn[disabled]{opacity:.3}
+.txt{background:none;border:0;font-size:16px;font-weight:600;text-decoration:underline;padding:8px 4px;color:#1B1B1B}
+.txt[disabled]{opacity:.3}
+.riga{display:flex;gap:10px;align-items:center}
+.riga .btn{flex:1}
+.pill{height:44px;padding:0 16px;border-radius:22px;border:1.5px solid #1B1B1B;background:#fff;font-size:15px;font-weight:600}
 .pill.on{background:#1B1B1B;color:#fff}
 .pills{display:flex;gap:8px;flex-wrap:wrap}
-.nota{font-size:15px;line-height:1.45;color:#5C5C5C}
-.avviso{font-size:16px;line-height:1.45;padding:14px 16px;border:1.5px solid #1B1B1B;border-radius:10px;background:#fff}
+.nota{font-size:15px;line-height:1.4;color:#5C5C5C}
+.avviso{font-size:16px;line-height:1.4;padding:12px 14px;border:1.5px solid #1B1B1B;border-radius:10px;background:#fff}
+.passo .n{font-size:13px;color:#5C5C5C;font-weight:700;letter-spacing:.04em}
+.passo .nome{font-size:24px;font-weight:800;margin:2px 0 6px;line-height:1.15}
+.passo .cons{font-size:18px;line-height:1.4}
+.punti{display:flex;gap:8px;flex-wrap:wrap}
+.punti button{width:44px;height:44px;border-radius:22px;border:1.5px solid #1B1B1B;background:#fff;font-size:16px;font-weight:700;padding:0}
+.punti button.on{background:#1B1B1B;color:#fff}
+.punti button.fatto{background:#E6E5E1}
+.opzioni{border-top:1px solid #DAD9D5;padding-top:12px;display:flex;flex-direction:column;gap:12px}
 label.sl{font-size:15px;color:#5C5C5C;display:flex;flex-direction:column;gap:6px}
 input[type=range]{width:100%;height:32px}
 input[type=file]{display:none}
-.passo{background:#fff;border:1px solid #DAD9D5;border-radius:12px;padding:16px 18px}
-.passo .n{font-size:14px;color:#5C5C5C;font-weight:600;letter-spacing:.02em}
-.passo .nome{font-size:22px;font-weight:700;margin:4px 0 8px}
-.passo .cons{font-size:17px;line-height:1.5}
 .tempo{font-size:14px;color:#5C5C5C;display:flex;justify-content:space-between}
 </style>
 </head>
 <body>
-<div class="top"><a href="index.html">&larr; Disegno</a><span class="t">Prova video</span><span style="min-width:120px"></span></div>
-<div class="main">
-  <div class="vista" id="vista" style="width:600px;max-width:100%"><div class="vuota">Scegli un'immagine: il disegno si farà vedere mentre viene tracciato</div></div>
-  <div class="lat" id="lat"></div>
+<input type="file" id="f" accept="image/*">
+<div class="app">
+  <div class="barra"><a href="index.html">&larr; Disegno</a><div class="dx"><label class="tb" for="f" id="nuova" style="display:none">Nuova immagine</label><button class="tb" id="opz" data-a="opz" style="display:none">Opzioni</button></div></div>
+  <div class="corpo">
+    <div class="vista" id="vista"><label class="grande" for="f">Scegli un'immagine da disegnare<small>Il disegno si farà vedere parte per parte</small></label></div>
+    <div class="pannello" id="lat"></div>
+  </div>
 </div>
 <script src="config.js"></script>
 <script>
 "use strict";
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const MAXLATO = 800;      // lato massimo dell'immagine di lavoro
+const MAXLATO = 900;      // lato massimo dell'immagine di lavoro
 const DURATA = 90;        // secondi di un video a velocità "Normale"
 
 let V = {
   img: null, w: 0, h: 0, tipo: "auto", dettaglio: 50, tipoUsato: "",
   stato: "vuota", errore: "", lin: null, orig: null,
-  paths: [], offs: null, total: 0, p: 0, play: false, vel: 1, sotto: false, fade: 0, n: 0, parti: [], tr: [], partiIA: null, ai: null, idImg: 0, tmp: null, k: 0, pi: 0, pf: 0, maskOld: null, maskNew: null, etich: null,
-  skel: null, drawnP: 0, ms: 0
+  paths: [], offs: null, total: 0, p: 0, play: false, vel: 1, sotto: false, fade: 0, opz: false,
+  parti: [], tr: [], gruppi: null, partiIA: null, ai: null, idImg: 0, tmp: null, k: 0, pi: 0, pf: 0, maskOld: null, maskNew: null,
+  drawnP: 0
 };
 
 /* ---------- 1. i tratti dell'immagine ---------- */
@@ -197,7 +216,8 @@ function tracciaTratti(B, w, h, D) {
   return paths;
 }
 
-/* ---------- 4. ordine di disegno: per parti (IA) e dentro ogni parte dal grande al piccolo ---------- */
+
+/* ---------- 4. i tratti si raggruppano per vicinanza; l'IA ordina i gruppi ---------- */
 function lungh(xy) { let len = 0; for (let k = 1; k < xy.length / 2; k++) len += Math.hypot(xy[2 * k] - xy[2 * k - 2], xy[2 * k + 1] - xy[2 * k - 1]); return len; }
 function inverti(P) {
   const m = P.xy.length / 2, xy = new Float32Array(P.xy.length), wd = new Float32Array(m);
@@ -228,55 +248,75 @@ function ordinaGruppo(lista, cx, cy) { // prima i tratti lunghi, poi i medi, poi
   }
   return { out, cx, cy };
 }
-function dentroPoli(x, y, polis) { // x,y in 0..1000
-  for (const p of polis) {
-    let ins = false;
-    for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
-      const yi = p[i][0], xi = p[i][1], yj = p[j][0], xj = p[j][1];
-      if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) ins = !ins;
-    }
-    if (ins) return true;
+
+function raggruppa(paths, K) { // k-means sui punti di mezzo dei tratti
+  const n = paths.length;
+  const pt = paths.map(p => { const m = p.xy.length / 2, k = m >> 1; return [p.xy[2 * k], p.xy[2 * k + 1], Math.sqrt(lungh(p.xy))]; });
+  K = Math.max(1, Math.min(K, n));
+  let c = [pt.reduce((b, q) => q[2] > b[2] ? q : b, pt[0]).slice(0, 2)];
+  const dmin = pt.map(q => (q[0] - c[0][0]) ** 2 + (q[1] - c[0][1]) ** 2);
+  while (c.length < K) {
+    let bi = 0; for (let i = 1; i < n; i++) if (dmin[i] > dmin[bi]) bi = i;
+    c.push([pt[bi][0], pt[bi][1]]);
+    for (let i = 0; i < n; i++) dmin[i] = Math.min(dmin[i], (pt[i][0] - pt[bi][0]) ** 2 + (pt[i][1] - pt[bi][1]) ** 2);
   }
-  return false;
+  let lab = new Int32Array(n);
+  for (let it = 0; it < 14; it++) {
+    for (let i = 0; i < n; i++) { let b = 0, bd = 1e18; for (let j = 0; j < c.length; j++) { const d = (pt[i][0] - c[j][0]) ** 2 + (pt[i][1] - c[j][1]) ** 2; if (d < bd) { bd = d; b = j; } } lab[i] = b; }
+    const s = c.map(() => [0, 0, 0]);
+    for (let i = 0; i < n; i++) { const q = s[lab[i]]; q[0] += pt[i][0] * pt[i][2]; q[1] += pt[i][1] * pt[i][2]; q[2] += pt[i][2]; }
+    c = c.map((o, j) => s[j][2] ? [s[j][0] / s[j][2], s[j][1] / s[j][2]] : o);
+  }
+  // numeri da 1 in poi, dall'alto in basso; si tolgono i gruppi vuoti
+  const usati = [...new Set(lab)].sort((a, b) => c[a][1] - c[b][1] || c[a][0] - c[b][0]);
+  const num = new Map(usati.map((g, i) => [g, i + 1]));
+  return { lab: Array.from(lab, g => num.get(g)), N: usati.length };
 }
-function ordina(paths, parti) {
-  let gruppi;
-  if (parti && parti.length) {
-    gruppi = parti.map(p => ({ lista: [], p }));
-    const resto = { lista: [] };
-    paths.forEach(P => {
-      const m = P.xy.length / 2, camp = [];
-      for (let q = 0; q < 7; q++) { const k = Math.min(m - 1, Math.floor(q * (m - 1) / 6)); camp.push([P.xy[2 * k] * 1000 / V.w, P.xy[2 * k + 1] * 1000 / V.h]); }
-      let scelto = -1, bestF = 0, bestI = -1;
-      for (let i = 0; i < gruppi.length; i++) {
-        const g = gruppi[i].p; let dentro = 0;
-        camp.forEach(([x, y]) => { if (dentroPoli(x, y, g.area) && !dentroPoli(x, y, g.buchi)) dentro++; });
-        const f = dentro / camp.length;
-        if (f >= 0.5) { scelto = i; break; }
-        if (f > bestF) { bestF = f; bestI = i; }
-      }
-      if (scelto < 0 && bestF >= 0.3) scelto = bestI;
-      (scelto >= 0 ? gruppi[scelto] : resto).lista.push(P);
-    });
-    gruppi.push(resto);
-    gruppi = gruppi.filter(g => g.lista.length);
-    let cx = 0, cy = 0, primo = true; const tutti = [], da = [];
-    gruppi.forEach(g => {
-      if (primo) {
-        let top = g.lista[0], ty = 1e9; g.lista.forEach(P => { let y0 = 1e9; for (let k = 0; k < P.xy.length / 2; k++) y0 = Math.min(y0, P.xy[2 * k + 1]); if (y0 < ty) { ty = y0; top = P; } });
-        cx = top.xy[0]; cy = top.xy[1]; primo = false;
-      }
-      const r = ordinaGruppo(g.lista, cx, cy); cx = r.cx; cy = r.cy;
-      da.push(tutti.length); r.out.forEach(P => tutti.push(P));
-    });
-    return { lista: tutti, da };
+function tavolaGruppi() { // il disegno con i gruppi colorati e numerati, da mostrare all'IA
+  const N = V.gruppi.N, c = document.createElement("canvas"); c.width = V.w; c.height = V.h;
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, V.w, V.h);
+  g.globalAlpha = 0.25; g.drawImage(V.lin, 0, 0); g.globalAlpha = 1;
+  g.lineCap = "round"; g.lineJoin = "round";
+  const col = i => "hsl(" + ((i * 137.5) % 360) + ",85%,40%)";
+  const cen = Array.from({ length: N + 1 }, () => [0, 0, 0]);
+  V.tr.forEach((p, i) => {
+    const gi = V.gruppi.lab[i]; g.strokeStyle = col(gi); g.lineWidth = Math.max(2.5, V.w / 300);
+    g.beginPath(); for (let q = 0; q < p.xy.length / 2; q++) { const x = p.xy[2 * q], y = p.xy[2 * q + 1]; q ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke();
+    const m = p.xy.length / 2, k = m >> 1, l = lungh(p.xy); cen[gi][0] += p.xy[2 * k] * l; cen[gi][1] += p.xy[2 * k + 1] * l; cen[gi][2] += l;
+  });
+  for (let gi = 1; gi <= N; gi++) { // il numero si mette su un tratto vicino al centro del gruppo
+    const cx = cen[gi][0] / (cen[gi][2] || 1), cy = cen[gi][1] / (cen[gi][2] || 1); let bx = cx, by = cy, bd = 1e18;
+    V.tr.forEach((p, i) => { if (V.gruppi.lab[i] !== gi) return; for (let q = 0; q < p.xy.length / 2; q += 3) { const d = (p.xy[2 * q] - cx) ** 2 + (p.xy[2 * q + 1] - cy) ** 2; if (d < bd) { bd = d; bx = p.xy[2 * q]; by = p.xy[2 * q + 1]; } } });
+    const r = Math.max(13, V.w / 60);
+    g.beginPath(); g.arc(bx, by, r, 0, 7); g.fillStyle = "#fff"; g.fill(); g.lineWidth = 2.5; g.strokeStyle = col(gi); g.stroke();
+    g.fillStyle = "#000"; g.font = "bold " + Math.round(r * 1.2) + "px system-ui"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(String(gi), bx, by + 1);
+  }
+  return c;
+}
+function ordina(paths, passi) {
+  if (passi && passi.length && V.gruppi) {
+    const perGruppo = new Map(); paths.forEach((P, i) => { const gi = V.gruppi.lab[i]; if (!perGruppo.has(gi)) perGruppo.set(gi, []); perGruppo.get(gi).push(P); });
+    const visti = new Set(), lista = [], da = [], info = []; let cx = null, cy = 0;
+    const aggiungi = (gs, nome, consiglio) => {
+      const inizio = lista.length;
+      gs.forEach(gi => {
+        const l = perGruppo.get(gi); if (!l || visti.has(gi)) return; visti.add(gi);
+        if (cx === null) { let top = l[0], ty = 1e9; l.forEach(P => { let y0 = 1e9; for (let k = 0; k < P.xy.length / 2; k++) y0 = Math.min(y0, P.xy[2 * k + 1]); if (y0 < ty) { ty = y0; top = P; } }); cx = top.xy[0]; cy = top.xy[1]; }
+        const r = ordinaGruppo(l, cx, cy); cx = r.cx; cy = r.cy; r.out.forEach(P => lista.push(P));
+      });
+      if (lista.length > inizio) { da.push(inizio); info.push({ nome, consiglio }); }
+    };
+    passi.forEach(p => aggiungi(p.gruppi, p.nome, p.consiglio));
+    const resto = [...perGruppo.keys()].filter(gi => !visti.has(gi)).sort((a, b) => a - b);
+    if (resto.length) aggiungi(resto, "Gli ultimi dettagli", "Aggiungi i piccoli tratti che mancano.");
+    return { lista, da, info };
   }
   // senza IA: ordine semplice, diviso in 8 pezzi di uguale lunghezza
   let top = paths[0], ty = 1e9; paths.forEach(P => { let y0 = 1e9; for (let k = 0; k < P.xy.length / 2; k++) y0 = Math.min(y0, P.xy[2 * k + 1]); if (y0 < ty) { ty = y0; top = P; } });
   const r = ordinaGruppo(paths.slice(), top.xy[0], top.xy[1]);
   const tot = r.out.reduce((s, P) => s + lungh(P.xy), 0), da = [0]; let acc = 0, prossimo = tot / 8;
   r.out.forEach((P, i) => { acc += lungh(P.xy); if (acc >= prossimo && da.length < 8 && i + 1 < r.out.length) { da.push(i + 1); prossimo = tot / 8 * da.length; } });
-  return { lista: r.out, da };
+  return { lista: r.out, da, info: null };
 }
 
 function preparaPercorsi(res) {
@@ -288,16 +328,17 @@ function preparaPercorsi(res) {
   V.offs = new Float64Array(V.paths.length); let o = 0;
   V.paths.forEach((p, i) => { V.offs[i] = o; o += p.len; });
   V.total = o;
-  // le parti: quelle troppo piccole si uniscono alla precedente
-  let da = res.da.slice();
-  const lunghezza = (i) => (i + 1 < da.length ? V.offs[da[i + 1]] : V.total) - V.offs[da[i]];
-  for (let i = da.length - 1; i >= 1; i--) if (lunghezza(i) < V.total * 0.02) da.splice(i, 1);
-  if (da.length > 1 && lunghezza(0) < V.total * 0.02) da.splice(1, 1);
+  let da = res.da.slice(), info = res.info ? res.info.slice() : null;
+  if (!info) { // parti semplici: quelle troppo piccole si uniscono alla precedente
+    const lungP = i => (i + 1 < da.length ? V.offs[da[i + 1]] : V.total) - V.offs[da[i]];
+    for (let i = da.length - 1; i >= 1; i--) if (lungP(i) < V.total * 0.02) da.splice(i, 1);
+  }
   V.parti = da.map((a, i) => {
     const b = i + 1 < da.length ? da[i + 1] : V.paths.length;
-    return { a, b, off: V.offs[a], fine: b < V.paths.length ? V.offs[b] : V.total, nome: "Parte " + (i + 1), consiglio: "Disegna i tratti neri che compaiono, partendo da dove inizia la punta blu. I tratti grigi sono già fatti." };
+    return { a, b, off: V.offs[a], fine: b < V.paths.length ? V.offs[b] : V.total,
+      nome: info ? info[i].nome : "Parte " + (i + 1),
+      consiglio: info ? info[i].consiglio : "Disegna i tratti neri che compaiono, partendo da dove inizia la punta blu. I tratti grigi sono già fatti." };
   });
-  V.etich = null;
 }
 
 /* ---------- 5. disegno animato ---------- */
@@ -340,6 +381,11 @@ function aggiornaSkel(p) {
   if (p < V.drawnP) { g.clearRect(0, 0, V.w, V.h); V.drawnP = V.pi; }
   tracciaIntervallo(g, V.drawnP, p); V.drawnP = p;
 }
+function aggiornaSkel(p) {
+  const g = V.maskNew.getContext("2d");
+  if (p < V.drawnP) { g.clearRect(0, 0, V.w, V.h); V.drawnP = V.pi; }
+  tracciaIntervallo(g, V.drawnP, p); V.drawnP = p;
+}
 function aggiornaCap() {
   const n = document.getElementById("capn"), t = document.getElementById("capt"), c = document.getElementById("capc"); if (!n || !V.parti.length) return;
   const P = V.parti[V.k];
@@ -361,7 +407,7 @@ function mostra() {
   if (V.fade > 0) { g.globalAlpha = V.fade; g.drawImage(V.lin, 0, 0); g.globalAlpha = 1; }
   parte(V.maskNew, 1 - V.fade); // la parte di adesso, in nero
   if (V.play || (V.p > V.pi && V.p < V.pf)) { // la punta della matita
-    const i = cercaPercorso(Math.min(V.p, V.total - 0.01)), pt = puntoSu(V.paths[i], Math.min(V.p, V.total - 0.01) - V.offs[i]);
+    const pp = Math.min(V.p, V.total - 0.01), i = cercaPercorso(pp), pt = puntoSu(V.paths[i], pp - V.offs[i]);
     g.beginPath(); g.arc(pt[0], pt[1], Math.max(5, w / 140), 0, 7); g.fillStyle = "rgba(47,111,222,.22)"; g.fill();
     g.beginPath(); g.arc(pt[0], pt[1], Math.max(2.5, w / 300), 0, 7); g.fillStyle = "#2F6FDE"; g.fill();
   } else if (V.p <= V.pi && V.paths.length) { // dove inizia la parte
@@ -372,7 +418,7 @@ function mostra() {
   const sl = document.getElementById("sl"); if (sl && document.activeElement !== sl) sl.value = V.pf > V.pi ? Math.round((V.p - V.pi) / (V.pf - V.pi) * 1000) : 0;
   const t = document.getElementById("tm"); if (t) t.textContent = tempo();
 }
-function velocita() { return V.total / DURATA * V.vel; } // pixel al secondo
+function velocita() { return V.total / DURATA * V.vel; }
 function tempo() { const m = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0"); const v = V.total / DURATA; return m((V.p - V.pi) / v) + " / " + m((V.pf - V.pi) / v); }
 function fineParte() { return V.p >= V.pf - 0.01; }
 
@@ -384,7 +430,7 @@ function ciclo(ts) {
     V.p = Math.min(V.pf, V.p + velocita() * dt);
     aggiornaSkel(V.p);
     if (fineParte()) { V.fadeAvvio = ts; if (V.k < V.parti.length - 1) { V.play = false; mostra(); disegna(); return; } }
-  } else if (V.fade < 1) { // ultima parte: compare il disegno completo
+  } else if (V.fade < 1) {
     V.fade = Math.min(1, (ts - V.fadeAvvio) / 1500);
     if (V.fade >= 1) { V.play = false; mostra(); disegna(); return; }
   }
@@ -397,58 +443,34 @@ function vai(p) {
 }
 function vaiParte(k) { V.play = false; impostaParte(k); mostra(); disegna(); }
 
-/* ---------- 6. l'IA decide le parti ---------- */
+/* ---------- 6. l'IA ordina i gruppi di tratti ---------- */
 const CFG = window.DISEGNO_CONFIG || {};
 const leggi = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
 const urlProxy = () => ((leggi("disegno.impostazioni.v1", {}).proxyUrl) || CFG.PROXY_URL || "").trim();
-const PROMPT = [
-  "Questa immagine (disegno, manga, fumetto, illustrazione o foto) deve essere RIDISEGNATA A MANO su carta, a matita, da un ragazzo di 11 anni che sa già disegnare bene.",
-  "Dividila nelle PARTI che userebbe un bravo disegnatore, nell'ordine in cui conviene disegnarle: si parte dalle forme grandi e si finisce con i dettagli piccoli.",
-  "Per un personaggio, per esempio: forma generale dei capelli, fascia o cappello, ciuffi laterali, ovale del viso, orecchie e collo, occhi, naso e bocca, vestiti e colletto, oggetti attorno, dettagli finali.",
-  "Fai da 6 a 12 parti. Ogni linea dell'immagine deve cadere in una sola parte.",
-  "Per ogni parte indica DOVE, nell'immagine, si trovano le sue linee.",
-  "Le coordinate sono [y, x] normalizzate da 0 a 1000 (y dall'alto in basso, x da sinistra a destra, sull'immagine intera).",
-  '"area" è una lista di poligoni (ciascuno da 4 a 16 punti) che seguono il contorno della zona, con un piccolo margine. Se la parte ha più pezzi separati (per esempio un ciuffo a sinistra e uno a destra) usa un poligono per pezzo.',
-  '"buchi" è una lista (anche vuota) di poligoni da togliere dall\'area: usali quando la parte circonda un\'altra (i capelli attorno al viso: il viso è un buco).',
-  "Le aree di parti diverse possono sovrapporsi: una linea appartiene alla prima parte che la contiene.",
-  '"nome": massimo 4 parole. "consiglio": una frase in italiano semplice che dice cosa disegnare e come, per esempio "Parti dalla forma grande dei capelli, con linee leggere."',
+const promptGruppi = N => [
+  "Questa immagine mostra un disegno diviso in " + N + " GRUPPI di tratti: ogni gruppo ha un colore diverso e un numero in un cerchio.",
+  "Il disegno deve essere ricopiato a mano su carta, a matita, da un ragazzo di 11 anni che sa già disegnare bene, un passo alla volta.",
+  "Decidi in che ordine un bravo disegnatore disegnerebbe i gruppi: si parte dalle forme grandi e riconoscibili (per esempio il contorno dei capelli, il cappello, l'ovale del viso) e si finisce con i piccoli dettagli. Metti i gruppi in da 4 a 10 passi.",
+  "Ogni gruppo deve comparire in UN solo passo e tutti i gruppi devono essere usati. Dentro un passo, elenca i gruppi nell'ordine in cui conviene disegnarli.",
+  'Per ogni passo scrivi "nome" (massimo 4 parole) e "consiglio" (una o due frasi in italiano semplice che dicono cosa sono i tratti di quei gruppi e come conviene disegnarli).',
+  "Descrivi SOLO ciò che si vede nei gruppi di quel passo: non inventare e non parlare di parti del disegno che non sono in quei gruppi.",
   "Rispondi SOLO con questo JSON:",
-  '{"soggetto":"breve descrizione","passi":[{"nome":"...","consiglio":"...","area":[[[y,x],[y,x],[y,x],[y,x]]],"buchi":[]}]}',
-  'Se l\'immagine non è adatta (violenta, volgare, non è un\'immagine da disegnare) rispondi SOLO con {"refused":true,"reason":"breve spiegazione in italiano"}.'
+  '{"passi":[{"gruppi":[1,2],"nome":"...","consiglio":"..."}]}',
+  'Se l\'immagine non è adatta (violenta, volgare, non è un disegno) rispondi SOLO con {"refused":true,"reason":"breve spiegazione in italiano"}.'
 ].join("\n");
-function poligoni(v) {
-  if (!Array.isArray(v)) return [];
-  const out = [];
-  v.forEach(p => {
-    if (!Array.isArray(p)) return;
-    const pts = p.filter(q => Array.isArray(q) && q.length >= 2 && isFinite(q[0]) && isFinite(q[1])).map(q => [Math.max(0, Math.min(1000, +q[0])), Math.max(0, Math.min(1000, +q[1]))]);
-    if (pts.length >= 3) out.push(pts);
-  });
-  return out;
-}
-function leggiRisposta(testo) {
+function leggiRisposta(testo, N) {
   let t = String(testo || "").trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
   const i = t.indexOf("{"), j = t.lastIndexOf("}"); if (i < 0 || j < 0) throw new SyntaxError("risposta senza dati");
   const o = JSON.parse(t.slice(i, j + 1));
   if (o.refused) return { rifiutata: o.reason || "" };
   const passi = (Array.isArray(o.passi) ? o.passi : []).map(p => ({
-    nome: String(p.nome || "").slice(0, 60), consiglio: String(p.consiglio || "").slice(0, 300),
-    area: poligoni(p.area), buchi: poligoni(p.buchi)
-  })).filter(p => p.area.length);
-  if (passi.length < 2) throw new SyntaxError("parti mancanti");
+    gruppi: (Array.isArray(p.gruppi) ? p.gruppi : []).map(Number).filter(g => g >= 1 && g <= N),
+    nome: String(p.nome || "").slice(0, 60), consiglio: String(p.consiglio || "").slice(0, 320)
+  })).filter(p => p.gruppi.length && p.nome);
+  if (passi.length < 2) throw new SyntaxError("passi mancanti");
   return { passi };
 }
 let timerAI = null;
-async function chiamaIA(prompt, immagine, id) {
-  const url = urlProxy();
-  const ctrl = new AbortController(), to = setTimeout(() => ctrl.abort(), 150000);
-  try {
-    const r = await fetch(url, { method: "POST", body: JSON.stringify({ prompt, image: immagine.toDataURL("image/jpeg", 0.85).split(",")[1], mime: "image/jpeg" }), signal: ctrl.signal });
-    const j = await r.json();
-    if (!j.ok) throw Object.assign(new Error(j.error || "errore"), { codice: j.code || "SRV" });
-    return j;
-  } finally { clearTimeout(to); }
-}
 function messaggioErrore(e) {
   if (e.codice === "QUOTA" || e.codice === "LIMITE") return "Il servizio gratuito è al limite per ora.";
   if (e.codice) return "Il servizio ha risposto con un errore: " + e.message;
@@ -459,20 +481,25 @@ function messaggioErrore(e) {
 async function chiediParti() {
   const url = urlProxy(), id = V.idImg;
   if (!url) { V.ai = { stato: "no", msg: "Manca l'indirizzo del servizio IA (si inserisce in Impostazioni): le parti sono divise in modo semplice." }; return disegna(); }
+  if (!V.gruppi) return;
   V.ai = { stato: "attesa", msg: "" }; V.partiIA = null; disegna();
   const t0 = Date.now(); clearInterval(timerAI);
   timerAI = setInterval(() => { const e = document.getElementById("aisec"); if (e) e.textContent = Math.round((Date.now() - t0) / 1000) + " s"; }, 500);
+  const ctrl = new AbortController(), to = setTimeout(() => ctrl.abort(), 150000);
   try {
-    const j = await chiamaIA(PROMPT, V.orig, id);
+    const img = tavolaGruppi().toDataURL("image/jpeg", 0.88).split(",")[1];
+    const r = await fetch(url, { method: "POST", body: JSON.stringify({ prompt: promptGruppi(V.gruppi.N), image: img, mime: "image/jpeg" }), signal: ctrl.signal });
+    const j = await r.json();
     if (id !== V.idImg) return;
+    if (!j.ok) throw Object.assign(new Error(j.error || "errore"), { codice: j.code || "SRV" });
     V.grezzo = j.text || "";
-    const ris = leggiRisposta(j.text);
+    const ris = leggiRisposta(j.text, V.gruppi.N);
     if (ris.rifiutata !== undefined) V.ai = { stato: "errore", msg: "L'IA non usa questa immagine" + (ris.rifiutata ? ": " + ris.rifiutata : ".") };
     else { V.partiIA = ris.passi; V.ai = { stato: "ok", msg: "", modello: j.modello || "" }; nuovoOrdine(); }
   } catch (e) {
     if (id !== V.idImg) return;
     V.ai = { stato: "errore", msg: messaggioErrore(e) + " Le parti sono divise in modo semplice." };
-  } finally { clearInterval(timerAI); }
+  } finally { clearTimeout(to); clearInterval(timerAI); }
   disegna();
 }
 function nuovoOrdine(forza) {
@@ -481,106 +508,54 @@ function nuovoOrdine(forza) {
   preparaPercorsi(ordina(V.tr, V.partiIA));
   impostaParte(0);
   if (V.ai) V.ai.pronto = false;
-  etichetta();
-}
-
-/* ---------- 7. nomi e consigli: l'IA guarda i tratti di ogni parte, non indovina ---------- */
-const PROMPT2 = [
-  "Questa immagine è una tavola di caselle numerate. Ogni casella mostra lo STESSO disegno, che un ragazzo di 11 anni ricopia a mano su carta, un passo alla volta.",
-  "In ogni casella i tratti ROSSI sono quelli che si disegnano in quel passo; i tratti grigi sono quelli già fatti nei passi precedenti.",
-  "Per ogni casella scrivi un nome breve (massimo 4 parole) e un consiglio (una frase in italiano semplice) che descrivono SOLO ciò che vedi in rosso: che parte del disegno sono quei tratti e come conviene disegnarli.",
-  "Non descrivere i tratti grigi e non inventare ciò che non si vede in rosso. Se i tratti rossi sono un misto di cose, dillo con onestà (per esempio: Ciuffi e dettagli del viso).",
-  "Rispondi SOLO con questo JSON, una voce per ogni casella:",
-  '{"passi":[{"n":1,"nome":"...","consiglio":"..."}]}'
-].join("\n");
-function tavola() {
-  const K = V.parti.length, cols = K <= 4 ? K : 4, righe = Math.ceil(K / cols), tw = 300, th = Math.round(tw * V.h / V.w), s = tw / V.w;
-  const c = document.createElement("canvas"); c.width = cols * tw; c.height = righe * th;
-  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
-  g.lineCap = "round"; g.lineJoin = "round";
-  V.parti.forEach((P, k) => {
-    const ox = (k % cols) * tw, oy = Math.floor(k / cols) * th;
-    g.save(); g.beginPath(); g.rect(ox, oy, tw, th); g.clip();
-    const disegnaPercorsi = (da, a, col, lw) => {
-      g.strokeStyle = col; g.lineWidth = lw;
-      for (let i = da; i < a; i++) { const p = V.paths[i]; g.beginPath(); for (let q = 0; q < p.m; q++) { const x = ox + p.xy[2 * q] * s, y = oy + p.xy[2 * q + 1] * s; q ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
-    };
-    disegnaPercorsi(0, P.a, "#B5B5B5", 1);
-    disegnaPercorsi(P.a, P.b, "#E01E1E", 2.2);
-    g.restore();
-    g.strokeStyle = "#8A8A86"; g.lineWidth = 1; g.strokeRect(ox + .5, oy + .5, tw - 1, th - 1);
-    g.fillStyle = "#1B1B1B"; g.font = "bold 22px system-ui"; g.textAlign = "left"; g.fillText(String(k + 1), ox + 8, oy + 26);
-  });
-  return c;
-}
-async function etichetta() {
-  const url = urlProxy(), id = V.idImg; if (!url || !V.partiIA || !V.parti.length) return;
-  const firma = V.parti.map(p => p.a + "-" + p.b).join(",");
-  V.etich = { stato: "attesa", firma }; disegna();
-  try {
-    const j = await chiamaIA(PROMPT2, tavola(), id);
-    if (id !== V.idImg || !V.etich || V.etich.firma !== firma) return;
-    V.grezzo2 = j.text || "";
-    let t = String(j.text || "").trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
-    const o = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1));
-    (o.passi || []).forEach(q => { const P = V.parti[(+q.n) - 1]; if (P && q.nome) { P.nome = String(q.nome).slice(0, 60); P.consiglio = String(q.consiglio || P.consiglio).slice(0, 300); } });
-    V.etich = { stato: "ok", firma };
-  } catch (e) {
-    if (id !== V.idImg || !V.etich || V.etich.firma !== firma) return;
-    V.etich = { stato: "errore", firma, msg: messaggioErrore(e) };
-  }
-  disegna();
 }
 
 /* ---------- schermata ---------- */
 function disegna() {
   const vista = document.getElementById("vista"), lat = document.getElementById("lat");
   const pronta = V.stato === "pronta";
+  document.getElementById("nuova").style.display = V.img ? "flex" : "none";
+  const bo = document.getElementById("opz"); bo.style.display = pronta ? "flex" : "none"; bo.classList.toggle("on", V.opz);
   if (V.img) {
-    vista.style.width = Math.min(600, V.w) + "px";
     let cv = document.getElementById("cv");
     if (!cv) { vista.innerHTML = '<canvas id="cv"></canvas>'; cv = document.getElementById("cv"); }
-    cv.width = V.w; cv.height = V.h;
-    if (V.stato === "lavoro") { const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, V.w, V.h); g.fillStyle = "#5C5C5C"; g.font = "22px system-ui"; g.textAlign = "center"; g.fillText("Preparo il disegno…", V.w / 2, V.h / 2); }
+    if (cv.width !== V.w || cv.height !== V.h) { cv.width = V.w; cv.height = V.h; }
+    if (V.stato === "lavoro") { const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, V.w, V.h); g.fillStyle = "#5C5C5C"; g.font = "28px system-ui"; g.textAlign = "center"; g.fillText("Preparo il disegno…", V.w / 2, V.h / 2); }
     else if (pronta) mostra();
   }
-  let h = `<label class="btn ${V.img ? "" : "pieno"}" for="f" style="cursor:pointer">${V.img ? "Cambia immagine" : "Scegli un'immagine"}</label><input type="file" id="f" accept="image/*">`;
+  let h = "";
   if (V.stato === "errore") h += `<div class="avviso">${esc(V.errore)}</div>`;
   if (pronta) {
     const ultima = V.k === V.parti.length - 1, finita = fineParte(), inizio = V.p <= V.pi;
     h += `<div class="passo"><div class="n" id="capn"></div><div class="nome" id="capt"></div><div class="cons" id="capc"></div></div>`;
-    const testo = V.play ? "Pausa" : (finita ? "Rivedi questa parte" : (inizio ? "Avvia questa parte" : "Continua"));
-    h += `<div class="riga"><button class="btn ${finita && !ultima ? "" : "pieno"}" data-a="play">${testo}</button><button class="btn" data-a="indietro">&#8634; 5 s</button></div>`;
-    h += `<div class="riga"><button class="btn" data-a="parteprec" ${V.k === 0 ? "disabled" : ""}>&larr; Parte prima</button><button class="btn ${finita && !ultima ? "pieno" : ""}" data-a="partesucc" ${ultima ? "disabled" : ""}>Parte dopo &rarr;</button></div>`;
-    h += `<div><input type="range" id="sl" min="0" max="1000" value="${V.pf > V.pi ? Math.round((V.p - V.pi) / (V.pf - V.pi) * 1000) : 0}"><div class="tempo"><span id="tm">${tempo()}</span><span>velocità x${V.vel}</span></div></div>`;
-    h += `<div class="pills">` + [[0.5, "Lento"], [1, "Normale"], [2, "Veloce"]].map(([v, n]) => `<button class="pill ${V.vel === v ? "on" : ""}" data-a="vel" data-v="${v}">${n}</button>`).join("") + `<button class="pill" data-a="finepezzo">Mostra tutta la parte</button></div>`;
-    h += `<div class="pills">` + V.parti.map((P, i) => `<button class="pill ${i === V.k ? "on" : ""}" data-a="vaiparte" data-v="${i}" style="min-width:44px;padding:0 12px">${i + 1}</button>`).join("") + `<button class="pill ${V.sotto ? "on" : ""}" data-a="sotto">Immagine sotto</button></div>`;
+    const testo = V.play ? "&#10074;&#10074; Pausa" : (finita ? "&#8635; Rivedi questa parte" : (inizio ? "&#9654; Avvia questa parte" : "&#9654; Continua"));
+    h += `<button class="btn pieno" data-a="play">${testo}</button>`;
+    h += `<div class="riga"><button class="btn med" data-a="partesucc" ${ultima ? "disabled" : ""} style="${finita && !ultima ? "background:#1B1B1B;color:#fff" : ""}">Parte dopo &rarr;</button><button class="txt" data-a="parteprec" ${V.k === 0 ? "disabled" : ""} style="flex:none;width:auto">&larr; Prima</button></div>`;
+    h += `<div class="punti">` + V.parti.map((P, i) => `<button class="${i === V.k ? "on" : (i < V.k ? "fatto" : "")}" data-a="vaiparte" data-v="${i}">${i + 1}</button>`).join("") + `</div>`;
     if (V.ai) {
-      if (V.ai.stato === "attesa") h += `<div class="nota">L'IA sta decidendo le parti… <span id="aisec"></span><br>Intanto puoi usare le parti semplici. Il primo avvio può durare un minuto.</div>`;
-      else if (V.ai.stato === "ok") {
-        if (V.ai.pronto) h += `<button class="btn pieno" data-a="applica">Usa le parti dell'IA (riparte dall'inizio)</button>`;
-        else if (V.etich && V.etich.stato === "attesa") h += `<div class="nota">Parti decise. Ora l'IA guarda i tratti di ogni parte e scrive le descrizioni…</div>`;
-        else if (V.etich && V.etich.stato === "errore") h += `<div class="nota">Le descrizioni non sono arrivate (${esc(V.etich.msg)}). Le parti ci sono, con un testo semplice.</div><button class="pill" data-a="riprovaetich">Riprova le descrizioni</button>`;
-        else h += `<div class="nota">Parti e descrizioni preparate dall'IA${V.ai.modello ? " (" + esc(V.ai.modello) + ")" : ""}.</div>`;
-      }
-      else h += `<div class="nota">${esc(V.ai.msg)}</div><button class="pill" data-a="riprova">Riprova con l'IA</button>`;
+      if (V.ai.stato === "attesa") h += `<div class="nota">L'IA sta preparando le parti giuste… <span id="aisec"></span><br>Intanto puoi provare con le parti semplici.</div>`;
+      else if (V.ai.stato === "ok" && V.ai.pronto) h += `<button class="btn med" data-a="applica" style="font-size:17px">Parti dell'IA pronte: usale (riparte dall'inizio)</button>`;
+      else if (V.ai.stato === "errore" || V.ai.stato === "no") h += `<div class="nota">${esc(V.ai.msg)}</div>${V.ai.stato === "errore" ? '<button class="pill" data-a="riprova">Riprova con l\'IA</button>' : ""}`;
     }
-  }
-  if (V.img) {
-    h += `<div class="pills"><button class="pill ${V.tipo === "auto" ? "on" : ""}" data-a="tipo" data-v="auto">Tipo: automatico</button><button class="pill ${V.tipo === "linee" ? "on" : ""}" data-a="tipo" data-v="linee">A linee</button><button class="pill ${V.tipo === "colori" ? "on" : ""}" data-a="tipo" data-v="colori">A colori</button></div>`;
-    h += `<label class="sl">Quanti dettagli nel disegno (ora: ${esc(V.tipoUsato === "linee" ? "immagine a linee" : "immagine a colori")})<input type="range" id="det" min="0" max="100" value="${V.dettaglio}"></label>`;
-  }
-  if (!V.img) h += `<div class="nota">Carica un'immagine: il disegno è diviso in parti, e ogni parte parte quando vuoi tu.</div>`;
+    if (V.opz) {
+      h += `<div class="opzioni"><div class="pills">` + [[0.5, "Lento"], [1, "Normale"], [2, "Veloce"]].map(([v, n]) => `<button class="pill ${V.vel === v ? "on" : ""}" data-a="vel" data-v="${v}">${n}</button>`).join("") + `</div>`;
+      h += `<div><input type="range" id="sl" min="0" max="1000" value="${V.pf > V.pi ? Math.round((V.p - V.pi) / (V.pf - V.pi) * 1000) : 0}"><div class="tempo"><span id="tm">${tempo()}</span><span>velocità x${V.vel}</span></div></div>`;
+      h += `<div class="pills"><button class="pill" data-a="indietro">&#8634; 5 s indietro</button><button class="pill" data-a="finepezzo">Mostra tutta la parte</button><button class="pill ${V.sotto ? "on" : ""}" data-a="sotto">Immagine sotto</button></div>`;
+      h += `<div class="pills"><button class="pill ${V.tipo === "auto" ? "on" : ""}" data-a="tipo" data-v="auto">Tipo: automatico</button><button class="pill ${V.tipo === "linee" ? "on" : ""}" data-a="tipo" data-v="linee">A linee</button><button class="pill ${V.tipo === "colori" ? "on" : ""}" data-a="tipo" data-v="colori">A colori</button></div>`;
+      h += `<label class="sl">Quanti dettagli nel disegno (ora: ${esc(V.tipoUsato === "linee" ? "immagine a linee" : "immagine a colori")})<input type="range" id="det" min="0" max="100" value="${V.dettaglio}"></label>`;
+      if (V.ai && V.ai.stato === "ok") h += `<div class="nota">Parti preparate dall'IA${V.ai.modello ? " (" + esc(V.ai.modello) + ")" : ""}. I tratti di ogni parte sono quelli descritti.</div>`;
+      h += `</div>`;
+    }
+  } else if (V.stato === "lavoro") h += `<div class="nota">Preparo il disegno…</div>`;
   lat.innerHTML = h;
-  const f = document.getElementById("f"); if (f) f.onchange = e => carica(e.target.files[0]);
-  const det = document.getElementById("det"); if (det) det.onchange = e => { V.dettaglio = +e.target.value; prepara(false); };
+  const det = document.getElementById("det"); if (det) det.onchange = e => { V.dettaglio = +e.target.value; prepara(true); };
   const sl = document.getElementById("sl");
   if (sl) { sl.oninput = e => { V.play = false; vai(V.pi + +e.target.value / 1000 * (V.pf - V.pi)); }; sl.onchange = () => disegna(); }
   if (pronta) aggiornaCap();
 }
 
-function prepara(nuova) {
-  V.stato = "lavoro"; V.play = false; disegna();
+function prepara(chiediIA) {
+  V.stato = "lavoro"; V.play = false; V.partiIA = null; V.ai = null; V.idImg++; clearInterval(timerAI); disegna();
   setTimeout(() => {
     try {
       const A = calcolaLinee(), n = V.w * V.h, B = new Uint8Array(n);
@@ -590,33 +565,50 @@ function prepara(nuova) {
       const tr = tracciaTratti(B, V.w, V.h, D);
       if (tr.length < 3) { V.stato = "errore"; V.errore = "Non trovo abbastanza tratti in questa immagine. Prova con il cursore dei dettagli o cambia il tipo."; return disegna(); }
       V.tr = tr;
-      preparaPercorsi(ordina(tr, V.partiIA));
+      V.gruppi = raggruppa(tr, tr.length < 40 ? Math.max(4, Math.floor(tr.length / 3)) : 16);
+      preparaPercorsi(ordina(tr, null));
       V.maskOld = document.createElement("canvas"); V.maskOld.width = V.w; V.maskOld.height = V.h;
       V.maskNew = document.createElement("canvas"); V.maskNew.width = V.w; V.maskNew.height = V.h; V.tmp = null;
       impostaParte(0);
       V.stato = "pronta";
     } catch (e) { V.stato = "errore"; V.errore = "Qualcosa non ha funzionato: " + e.message; }
     disegna();
-    if (V.stato === "pronta") { if (nuova) chiediParti(); else if (V.partiIA) etichetta(); }
+    if (V.stato === "pronta" && chiediIA) chiediParti();
   }, 30);
 }
 
+function ritaglia(c) { // toglie il bianco attorno al disegno, così occupa tutto lo spazio
+  const w = c.width, h = c.height, d = c.getContext("2d").getImageData(0, 0, w, h).data;
+  let x0 = w, y0 = h, x1 = 0, y1 = 0;
+  for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) { const p = (y * w + x) * 4; if (d[p] * 0.3 + d[p + 1] * 0.59 + d[p + 2] * 0.11 < 215) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+  if (x1 <= x0 || y1 <= y0) return c;
+  const mx = Math.round((x1 - x0) * 0.04) + 6, my = Math.round((y1 - y0) * 0.04) + 6;
+  x0 = Math.max(0, x0 - mx); y0 = Math.max(0, y0 - my); x1 = Math.min(w, x1 + mx); y1 = Math.min(h, y1 + my);
+  if ((x1 - x0) * (y1 - y0) > w * h * 0.85) return c;
+  const k = Math.min(MAXLATO / (x1 - x0), MAXLATO / (y1 - y0), 2.5), nw = Math.round((x1 - x0) * k), nh = Math.round((y1 - y0) * k);
+  const o = document.createElement("canvas"); o.width = nw; o.height = nh;
+  const g = o.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, nw, nh); g.drawImage(c, x0, y0, x1 - x0, y1 - y0, 0, 0, nw, nh);
+  return o;
+}
 async function carica(file) {
   if (!file) return;
   const url = URL.createObjectURL(file);
   try {
     const im = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
-    let w = im.naturalWidth, h = im.naturalHeight; const k = Math.min(1, MAXLATO / Math.max(w, h));
+    let w = im.naturalWidth, h = im.naturalHeight; const k = Math.min(1, 1600 / Math.max(w, h));
     w = Math.round(w * k); h = Math.round(h * k);
-    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    let c = document.createElement("canvas"); c.width = w; c.height = h;
     const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(im, 0, 0, w, h);
-    V.orig = c; V.img = true; V.w = w; V.h = h; V.errore = ""; V.partiIA = null; V.ai = null; V.etich = null; V.parti = []; V.k = 0; V.idImg = (V.idImg || 0) + 1; clearInterval(timerAI);
+    c = ritaglia(c);
+    if (Math.max(c.width, c.height) > MAXLATO) { const k2 = MAXLATO / Math.max(c.width, c.height), o = document.createElement("canvas"); o.width = Math.round(c.width * k2); o.height = Math.round(c.height * k2); o.getContext("2d").drawImage(c, 0, 0, o.width, o.height); c = o; }
+    V.orig = c; V.img = true; V.w = c.width; V.h = c.height; V.errore = ""; V.parti = []; V.k = 0; V.opz = false;
     const cv = document.getElementById("cv"); if (cv) cv.remove();
     prepara(true);
   } catch (e) { V.stato = "errore"; V.errore = "Non riesco ad aprire questa immagine."; disegna(); }
   finally { URL.revokeObjectURL(url); }
 }
 
+document.getElementById("f").onchange = e => { carica(e.target.files[0]); e.target.value = ""; };
 document.addEventListener("click", ev => {
   const el = ev.target.closest("[data-a]"); if (!el || el.disabled) return;
   const a = el.dataset.a;
@@ -632,13 +624,13 @@ document.addEventListener("click", ev => {
   else if (a === "finepezzo") { V.play = false; vai(V.pf); disegna(); }
   else if (a === "vel") { V.vel = +el.dataset.v; disegna(); }
   else if (a === "sotto") { V.sotto = !V.sotto; disegna(); }
-  else if (a === "tipo") { V.tipo = el.dataset.v; prepara(false); }
+  else if (a === "opz") { V.opz = !V.opz; disegna(); }
+  else if (a === "tipo") { V.tipo = el.dataset.v; prepara(true); }
   else if (a === "applica") { nuovoOrdine(true); disegna(); }
   else if (a === "riprova") chiediParti();
-  else if (a === "riprovaetich") etichetta();
 });
 disegna();
-window.__V = () => V; window.__vai = vai; window.__parte = vaiParte;
+window.__V = () => V; window.__vai = vai; window.__parte = vaiParte; window.__tavola = tavolaGruppi;
 </script>
 </body>
 </html>
