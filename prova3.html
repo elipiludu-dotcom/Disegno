@@ -131,7 +131,7 @@ function coloraLinee(A, w, h, r, gr, b) { // canvas con i tratti di un colore so
   return out;
 }
 function nitidezza(A) { // rende i bordi più netti (meno sfocati)
-  for (let i = 0; i < A.length; i++) { const v = A[i] / 255; A[i] = Math.max(0, Math.min(255, (v - 0.25) / 0.45 * 255)); }
+  for (let i = 0; i < A.length; i++) { const v = A[i] / 255; A[i] = Math.max(0, Math.min(255, (v - 0.35) / 0.3 * 255)); }
   return A;
 }
 function calcolaLinee() { // lavoro a risoluzione media per trovare i tratti; poi la versione grande, nitida, per mostrarli
@@ -319,6 +319,28 @@ function tavolaGruppi() { // il disegno con i gruppi colorati e numerati, da mos
   }
   return c;
 }
+function separaOmbre(B, w, h) { // toglie da B le zone fitte (ombreggiature, neri) e le restituisce a parte
+  const n = w * h, R = 7, I = new Int32Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y++) { let riga = 0; for (let x = 0; x < w; x++) { riga += B[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + riga; } }
+  const dens = (x, y) => { const x0 = Math.max(0, x - R), x1 = Math.min(w, x + R + 1), y0 = Math.max(0, y - R), y1 = Math.min(h, y + R + 1);
+    return (I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0)); };
+  const prova = soglia => { const M = new Uint8Array(n); let ink = 0, om = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (!B[i]) continue; ink++; if (dens(x, y) > soglia) { M[i] = 1; om++; } }
+    return { M, quota: ink ? om / ink : 0 }; };
+  let r = prova(0.5); if (r.quota > 0.4) r = prova(0.65);
+  // si tengono come ombreggiatura solo le zone grandi; i piccoli addensamenti (incroci di linee) restano tratti
+  const M = r.M, vis = new Uint8Array(n), min = Math.max(400, n * 0.002), pila = new Int32Array(n);
+  for (let i0 = 0; i0 < n; i0++) {
+    if (!M[i0] || vis[i0]) continue;
+    let sp = 0, cnt = 0; pila[sp++] = i0; vis[i0] = 1; const lista = [];
+    while (sp) { const i = pila[--sp]; cnt++; lista.push(i); const x = i % w, y = (i - x) / w;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue; const j = yy * w + xx; if (M[j] && !vis[j]) { vis[j] = 1; pila[sp++] = j; } } }
+    if (cnt < min) lista.forEach(i => { M[i] = 0; });
+  }
+  const Bs = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (M[i]) { Bs[i] = 1; B[i] = 0; }
+  return Bs;
+}
 function ordina(paths, passi) {
   if (passi && passi.length && V.gruppi) {
     const perGruppo = new Map(); paths.forEach((P, i) => { const gi = V.gruppi.lab[i]; if (!perGruppo.has(gi)) perGruppo.set(gi, []); perGruppo.get(gi).push(P); });
@@ -335,14 +357,22 @@ function ordina(paths, passi) {
     passi.forEach(p => aggiungi(p.gruppi, p.nome, p.consiglio, p.cont || []));
     const resto = [...perGruppo.keys()].filter(gi => !visti.has(gi)).sort((a, b) => a - b);
     if (resto.length) aggiungi(resto, "Gli ultimi dettagli", "Aggiungi i piccoli tratti che mancano.", []);
-    return { lista, da, info };
+    const od = aggiungiOmbre(lista, da, cx, cy); if (od >= 0) info.push({ nome: "Ombreggiature", consiglio: "Ora che il disegno è finito, aggiungi le ombreggiature e le zone nere con tratti piccoli e vicini.", cont: [] });
+    return { lista, da, info, ombraDa: od };
   }
   // senza IA: ordine semplice, diviso in 8 pezzi di uguale lunghezza
   let top = paths[0], ty = 1e9; paths.forEach(P => { let y0 = 1e9; for (let k = 0; k < P.xy.length / 2; k++) y0 = Math.min(y0, P.xy[2 * k + 1]); if (y0 < ty) { ty = y0; top = P; } });
   const r = ordinaGruppo(paths.slice(), top.xy[0], top.xy[1]);
   const tot = r.out.reduce((s, P) => s + lungh(P.xy), 0), da = [0]; let acc = 0, prossimo = tot / 8;
   r.out.forEach((P, i) => { acc += lungh(P.xy); if (acc >= prossimo && da.length < 8 && i + 1 < r.out.length) { da.push(i + 1); prossimo = tot / 8 * da.length; } });
-  return { lista: r.out, da, info: null };
+  const od = aggiungiOmbre(r.out, da, r.cx, r.cy);
+  return { lista: r.out, da, info: null, ombraDa: od };
+}
+function aggiungiOmbre(lista, da, cx, cy) { // le ombreggiature si disegnano per ultime, come parte a sé
+  if (!V.trS || !V.trS.length) return -1;
+  if (cx == null) { cx = V.trS[0].xy[0]; cy = V.trS[0].xy[1]; }
+  const r = ordinaGruppo(V.trS.slice(), cx, cy); const inizio = lista.length;
+  r.out.forEach(P => lista.push(P)); da.push(inizio); return inizio;
 }
 
 function preparaPercorsi(res) {
@@ -356,16 +386,17 @@ function preparaPercorsi(res) {
   V.total = o;
   let da = res.da.slice(), info = res.info ? res.info.slice() : null;
   const lungP = i => (i + 1 < da.length ? V.offs[da[i + 1]] : V.total) - V.offs[da[i]];
-  for (let i = da.length - 1; i >= 1; i--) if (lungP(i) < V.total * (info ? 0.03 : 0.02)) { // le parti troppo piccole si uniscono alla precedente
+  for (let i = da.length - 1; i >= 1; i--) if (da[i] !== res.ombraDa && lungP(i) < V.total * (info ? 0.03 : 0.02)) { // le parti troppo piccole si uniscono alla precedente
     if (info) info[i - 1] = { nome: info[i - 1].nome, consiglio: info[i - 1].consiglio, cont: [...(info[i - 1].cont || []), ...(info[i].cont || [])] };
     da.splice(i, 1); if (info) info.splice(i, 1);
   }
   V.parti = da.map((a, i) => {
     const b = i + 1 < da.length ? da[i + 1] : V.paths.length;
     return { a, b, off: V.offs[a], fine: b < V.paths.length ? V.offs[b] : V.total,
-      nome: info ? info[i].nome : "Parte " + (i + 1),
+      ombra: a === res.ombraDa,
+      nome: a === res.ombraDa ? "Ombreggiature" : (info ? info[i].nome : "Parte " + (i + 1)),
       cont: info ? [...new Set(info[i].cont || [])] : [],
-      consiglio: info ? info[i].consiglio : "Disegna i tratti che compaiono, partendo da dove inizia il pallino arancione. I tratti verdi sono già fatti." };
+      consiglio: a === res.ombraDa ? "Ora che il disegno è finito, aggiungi le ombreggiature e le zone nere con tratti piccoli e vicini." : (info ? info[i].consiglio : "Disegna i tratti che compaiono, partendo da dove inizia il pallino arancione. I tratti verdi sono già fatti.") };
   });
 }
 
@@ -423,6 +454,11 @@ function mostra() {
   const g = cv.getContext("2d"), w = V.w, h = V.h, W = V.W, H = V.H, S = V.S;
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1;
   g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
+  if (V.ai && V.ai.stato === "attesa") { // l'IA sta riconoscendo le parti: si mostra solo il disegno, in grigio
+    g.globalAlpha = 0.45; g.drawImage(V.linH, 0, 0); g.globalAlpha = 1;
+    g.fillStyle = "#1B1B1B"; g.font = "bold " + Math.round(W / 28) + "px system-ui"; g.textAlign = "center"; g.fillText("Sto riconoscendo le parti del disegno…", W / 2, H - Math.round(W / 24));
+    return;
+  }
   if (V.sotto) { g.globalAlpha = 0.2; g.drawImage(V.hi, 0, 0, W, H); g.globalAlpha = 1; }
   if (!V.tmp) { V.tmp = document.createElement("canvas"); V.tmp.width = W; V.tmp.height = H; }
   const tg = V.tmp.getContext("2d");
@@ -484,6 +520,7 @@ const promptGruppi = N => [
   "Il disegno deve essere ricopiato a mano su carta, a matita, da un ragazzo di 11 anni che sa già disegnare bene, un pezzo alla volta.",
   "PRIMA guarda con attenzione ogni gruppo, uno per uno, e scrivi in \"gruppi\" che cosa rappresentano i suoi tratti (da 1 a 4 parole, per esempio \"bordo del cappello\", \"occhio sinistro\", \"ciuffo a destra\"). Se non sei sicuro scrivi \"tratti vari\". Descrivi solo quello che vedi nel gruppo.",
   "POI metti i gruppi in da 4 a 9 passi, nell'ordine in cui li disegnerebbe un bravo disegnatore: prima le forme grandi (contorno dei capelli, cappello, ovale del viso), poi i dettagli, per ultimi i tratti piccoli.",
+  "Le ombreggiature e le zone nere piene sono già state tolte e verranno aggiunte alla fine: non occupartene.",
   "Regole: ogni gruppo compare in UN solo passo e tutti i gruppi sono usati. Se un elemento (per esempio i capelli o il cappello) è fatto da più gruppi, mettili TUTTI nello stesso passo. Ogni passo deve avere almeno 2 gruppi, tranne al massimo uno. Dentro un passo elenca i gruppi nell'ordine in cui conviene disegnarli.",
   'Per ogni passo scrivi "nome" (massimo 4 parole) e "consiglio" (una o due frasi in italiano semplice su come disegnare quei tratti). Nome e consiglio devono parlare SOLO di ciò che hai descritto nei gruppi di quel passo.',
   "Rispondi SOLO con questo JSON:",
@@ -559,7 +596,10 @@ function disegna() {
   }
   let h = "";
   if (V.stato === "errore") h += `<div class="avviso">${esc(V.errore)}</div>`;
-  if (pronta) {
+  if (pronta && V.ai && V.ai.stato === "attesa") {
+    h += `<div class="passo"><div class="nome">Un momento…</div><div class="cons">L'IA sta riconoscendo le parti del disegno, così i passi seguono l'ordine giusto. La guida parte appena ha finito.</div><div class="cont" style="font-size:18px;margin-top:10px"><span id="aisec">0 s</span> <span>(la prima volta può servire un minuto)</span></div></div>`;
+    h += `<button class="txt" data-a="salta" style="align-self:flex-start">Non aspettare: usa parti semplici</button>`;
+  } else if (pronta) {
     const ultima = V.k === V.parti.length - 1, finita = fineParte(), inizio = V.p <= V.pi;
     h += `<div class="passo"><div class="n" id="capn"></div><div class="nome" id="capt"></div><div class="cons" id="capc"></div><div class="cont" id="capk"></div></div>`;
     const lbl = finita ? "&#8635; Rivedi" : (inizio ? "&#9654; Avvia" : "&#9654; Continua");
@@ -567,7 +607,7 @@ function disegna() {
     h += `<div class="riga"><button class="btn med" data-a="partesucc" ${ultima ? "disabled" : ""} style="${finita && !ultima ? "background:#1B1B1B;color:#fff" : ""}">Parte dopo &rarr;</button><button class="txt" data-a="parteprec" ${V.k === 0 ? "disabled" : ""} style="flex:none;width:auto">&larr; Prima</button></div>`;
     h += `<div class="punti">` + V.parti.map((P, i) => `<button class="${i === V.k ? "on" : (i < V.k ? "fatto" : "")}" data-a="vaiparte" data-v="${i}">${i + 1}</button>`).join("") + `</div>`;
     if (V.ai) {
-      if (V.ai.stato === "attesa") h += `<div class="nota">L'IA sta preparando le parti giuste… <span id="aisec"></span><br>Intanto puoi provare con le parti semplici.</div>`;
+      if (false) {}
       else if (V.ai.stato === "ok" && V.ai.pronto) h += `<button class="btn med" data-a="applica" style="font-size:17px">Parti dell'IA pronte: usale (riparte dall'inizio)</button>`;
       else if (V.ai.stato === "errore" || V.ai.stato === "no") h += `<div class="nota">${esc(V.ai.msg)}</div>${V.ai.stato === "errore" ? '<button class="pill" data-a="riprova">Riprova con l\'IA</button>' : ""}`;
     }
@@ -595,8 +635,10 @@ function prepara(chiediIA) {
       const A = calcolaLinee(), n = V.w * V.h, B = new Uint8Array(n);
       for (let i = 0; i < n; i++) B[i] = A[i] > 110 ? 1 : 0;
       const D = distanza(B, V.w, V.h);
-      assottiglia(B, V.w, V.h);
+      const Bs = separaOmbre(B, V.w, V.h); // B = solo contorni, Bs = ombreggiature e zone nere
+      assottiglia(B, V.w, V.h); assottiglia(Bs, V.w, V.h);
       const tr = tracciaTratti(B, V.w, V.h, D);
+      V.trS = tracciaTratti(Bs, V.w, V.h, D);
       if (tr.length < 3) { V.stato = "errore"; V.errore = "Non trovo abbastanza tratti in questa immagine. Prova con il cursore dei dettagli o cambia il tipo."; return disegna(); }
       V.tr = tr;
       V.gruppi = raggruppa(tr, tr.length < 40 ? Math.max(4, Math.floor(tr.length / 3)) : 16);
@@ -665,6 +707,7 @@ document.addEventListener("click", ev => {
   else if (a === "tipo") { V.tipo = el.dataset.v; prepara(true); }
   else if (a === "applica") { nuovoOrdine(true); disegna(); }
   else if (a === "riprova") chiediParti();
+  else if (a === "salta") { V.idImg++; clearInterval(timerAI); V.ai = { stato: "no", msg: "Le parti sono divise in modo semplice." }; disegna(); }
 });
 disegna();
 window.__V = () => V; window.__vai = vai; window.__parte = vaiParte; window.__tavola = tavolaGruppi;
