@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F6F6F5">
+<title>Disegno - prova passo dopo passo</title>
+<link rel="icon" href="icons/icon-192.png">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;background:#F6F6F5;color:#1B1B1B;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button{font-family:inherit;color:inherit;cursor:pointer}
+.top{height:72px;padding:0 40px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #DAD9D5}
+.top a{color:#1B1B1B;font-size:17px;font-weight:500;text-decoration:none;min-width:120px}
+.top .t{font-size:20px;font-weight:600}
+.main{display:flex;gap:40px;padding:28px 40px;align-items:flex-start;justify-content:center;flex-wrap:wrap}
+.vista{position:relative;background:#fff;border:1px solid #DAD9D5;border-radius:14px;overflow:hidden;line-height:0;touch-action:pan-y}
+.vista canvas{display:block;width:100%;height:auto}
+.vuota{width:560px;max-width:100%;height:420px;display:flex;align-items:center;justify-content:center;line-height:1.4;color:#8A8A86;font-size:17px;text-align:center;padding:20px}
+.lat{width:400px;max-width:100%;display:flex;flex-direction:column;gap:14px}
+.btn{display:flex;align-items:center;justify-content:center;height:56px;padding:0 26px;border-radius:10px;border:1.5px solid #1B1B1B;background:transparent;font-size:17px;font-weight:600}
+.btn.pieno{background:#1B1B1B;color:#fff}
+.btn[disabled]{opacity:.35}
+.riga{display:flex;gap:10px}
+.riga .btn{flex:1;padding:0 10px}
+.pill{height:44px;padding:0 18px;border-radius:22px;border:1.5px solid #1B1B1B;background:#fff;font-size:15px;font-weight:600}
+.pill.on{background:#1B1B1B;color:#fff}
+.pills{display:flex;gap:8px;flex-wrap:wrap}
+.nota{font-size:15px;line-height:1.45;color:#5C5C5C}
+.avviso{font-size:16px;line-height:1.45;padding:14px 16px;border:1.5px solid #1B1B1B;border-radius:10px;background:#fff}
+.passo{background:#fff;border:1px solid #DAD9D5;border-radius:12px;padding:16px 18px}
+.passo .n{font-size:14px;color:#5C5C5C;font-weight:600;letter-spacing:.02em}
+.passo .nome{font-size:22px;font-weight:700;margin:4px 0 8px}
+.passo .cons{font-size:17px;line-height:1.5}
+.punti{display:flex;gap:6px;flex-wrap:wrap}
+.punti i{width:12px;height:12px;border-radius:6px;background:#DAD9D5;display:block}
+.punti i.on{background:#1B1B1B}
+.punti i.fatto{background:#8A8A86}
+label.sl{font-size:15px;color:#5C5C5C;display:flex;flex-direction:column;gap:6px}
+input[type=range]{width:100%}
+pre{white-space:pre-wrap;word-break:break-all;font-size:12px;margin:8px 0 0}
+input[type=file]{display:none}
+</style>
+</head>
+<body>
+<div class="top"><a href="index.html">&larr; Disegno</a><span class="t">Prova passo dopo passo</span><span style="min-width:120px"></span></div>
+<div class="main">
+  <div class="vista" id="vista" style="width:600px;max-width:100%"><div class="vuota">Scegli un'immagine da disegnare</div></div>
+  <div class="lat" id="lat"></div>
+</div>
+<script src="config.js"></script>
+<script>
+"use strict";
+const CFG = window.DISEGNO_CONFIG || {};
+const leggi = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
+const urlProxy = () => ((leggi("disegno.impostazioni.v1", {}).proxyUrl) || CFG.PROXY_URL || "").trim();
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// Stato. linee = canvas con i tratti ricavati dall'immagine (nero con trasparenza).
+let S = {
+  img: null, w: 0, h: 0, tipo: "auto", dettaglio: 50, linee: null, tipoUsato: "",
+  stato: "vuota", passi: [], k: 0, soggetto: "", grezzo: "", errore: "", info: "",
+  aree: false, orig: false, masks: [], cache: null
+};
+let IMG_EL = null;
+
+const PROMPT = [
+  "Questa immagine (disegno, manga, fumetto, illustrazione o foto) deve essere RIDISEGNATA A MANO su carta, a matita, da un ragazzo di 11 anni che sa già disegnare bene.",
+  "Dividila nei passi che userebbe un bravo disegnatore: si parte dalle forme grandi e si finisce con i dettagli piccoli.",
+  "Per un personaggio, per esempio: forma generale dei capelli, fascia o cappello, ciuffi, ovale del viso, orecchie e collo, occhi, naso e bocca, vestiti e colletto, oggetti attorno, dettagli finali.",
+  "Fai da 8 a 14 passi, nell'ordine in cui conviene disegnarli.",
+  "Per ogni passo indica DOVE, nell'immagine, compaiono i tratti nuovi di quel passo.",
+  "Le coordinate sono [y, x] normalizzate da 0 a 1000 (y dall'alto in basso, x da sinistra a destra, sull'immagine intera).",
+  '"area" è una lista di poligoni (ciascuno da 4 a 16 punti) che seguono il contorno della zona, con un piccolo margine. Se la zona ha più pezzi separati (per esempio un ciuffo a sinistra e uno a destra) usa un poligono per pezzo.',
+  '"buchi" è una lista (anche vuota) di poligoni da togliere dall\'area: usali quando la parte circonda un\'altra già esclusa (i capelli attorno al viso: il viso è un buco).',
+  "Le aree di passi diversi possono sovrapporsi: un tratto compare nel primo passo che lo contiene.",
+  '"nome": massimo 4 parole. "consiglio": una frase in italiano semplice che dice cosa disegnare e come, per esempio "Parti dalla forma grande dei capelli, con linee leggere."',
+  "Rispondi SOLO con questo JSON:",
+  '{"soggetto":"breve descrizione","passi":[{"nome":"...","consiglio":"...","area":[[[y,x],[y,x],[y,x],[y,x]]],"buchi":[]}]}',
+  'Se l\'immagine non è adatta (violenta, volgare, non è un\'immagine da disegnare) rispondi SOLO con {"refused":true,"reason":"breve spiegazione in italiano"}.'
+].join("\n");
+
+/* ---------- ricavare i tratti dall'immagine ---------- */
+function calcolaLinee() {
+  const w = S.w, h = S.h;
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(IMG_EL, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h).data, n = w * h;
+  const G = new Float32Array(n); let chiari = 0, sat = 0;
+  for (let i = 0, p = 0; i < n; i++, p += 4) {
+    const r = d[p], gg = d[p + 1], b = d[p + 2];
+    G[i] = 0.299 * r + 0.587 * gg + 0.114 * b;
+    if (G[i] > 200) chiari++;
+    sat += Math.max(r, gg, b) - Math.min(r, gg, b);
+  }
+  let tipo = S.tipo;
+  if (tipo === "auto") tipo = (chiari / n > 0.72 && sat / n < 30) ? "linee" : "colori";
+  S.tipoUsato = tipo;
+  const T = S.dettaglio / 100; // 0 = pochi dettagli, 1 = molti
+  const A = new Uint8ClampedArray(n);
+  if (tipo === "linee") {
+    const soglia = 250 - 60 * (1 - T) - 10, larg = 140;
+    for (let i = 0; i < n; i++) A[i] = Math.max(0, Math.min(255, (soglia - G[i]) / larg * 255));
+  } else {
+    // bordi (Sobel) su un'immagine un po' sfocata
+    const B = new Float32Array(n);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let s = 0, k = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const yy = y + dy, xx = x + dx; if (yy < 0 || xx < 0 || yy >= h || xx >= w) continue;
+        s += G[yy * w + xx]; k++;
+      }
+      B[y * w + x] = s / k;
+    }
+    const soglia = 70 - 55 * T, larg = 45;
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      const gx = -B[i - w - 1] - 2 * B[i - 1] - B[i + w - 1] + B[i - w + 1] + 2 * B[i + 1] + B[i + w + 1];
+      const gy = -B[i - w - 1] - 2 * B[i - w] - B[i - w + 1] + B[i + w - 1] + 2 * B[i + w] + B[i + w + 1];
+      const m = Math.sqrt(gx * gx + gy * gy) / 4;
+      A[i] = Math.max(0, Math.min(255, (m - soglia) / larg * 255));
+    }
+  }
+  const out = document.createElement("canvas"); out.width = w; out.height = h;
+  const og = out.getContext("2d"); const id = og.createImageData(w, h);
+  for (let i = 0, p = 0; i < n; i++, p += 4) { id.data[p] = 20; id.data[p + 1] = 20; id.data[p + 2] = 20; id.data[p + 3] = A[i]; }
+  og.putImageData(id, 0, 0);
+  S.linee = out;
+  S.cache = null;
+}
+
+/* ---------- aree (poligoni) -> maschere ---------- */
+function percorso(g, polis) {
+  g.beginPath();
+  polis.forEach(p => { p.forEach(([y, x], i) => { const X = x * S.w / 1000, Y = y * S.h / 1000; i ? g.lineTo(X, Y) : g.moveTo(X, Y); }); g.closePath(); });
+}
+function costruisciMaschere() {
+  S.masks = S.passi.map(p => {
+    const c = document.createElement("canvas"); c.width = S.w; c.height = S.h;
+    const g = c.getContext("2d"); g.fillStyle = "#000"; g.strokeStyle = "#000"; g.lineJoin = "round";
+    g.lineWidth = Math.max(8, S.w * 0.012);
+    percorso(g, p.area); g.fill(); g.stroke();
+    if (p.buchi.length) { g.globalCompositeOperation = "destination-out"; percorso(g, p.buchi); g.fill(); }
+    return c;
+  });
+  S.cache = null;
+}
+
+/* ---------- disegno del passo ---------- */
+function pezzo(maschera, escludi) {
+  // tratti dentro "maschera", tolti quelli già dentro "escludi"
+  const c = document.createElement("canvas"); c.width = S.w; c.height = S.h;
+  const g = c.getContext("2d");
+  g.drawImage(S.linee, 0, 0);
+  g.globalCompositeOperation = "destination-in"; g.drawImage(maschera, 0, 0);
+  if (escludi) { g.globalCompositeOperation = "destination-out"; g.drawImage(escludi, 0, 0); }
+  return c;
+}
+function unione(fino) {
+  const c = document.createElement("canvas"); c.width = S.w; c.height = S.h;
+  const g = c.getContext("2d");
+  for (let i = 0; i < fino; i++) g.drawImage(S.masks[i], 0, 0);
+  return c;
+}
+function composizione() {
+  const w = S.w, h = S.h, K = S.passi.length;
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff"; g.fillRect(0, 0, w, h);
+  if (!K) { g.drawImage(S.linee, 0, 0); return c; }
+  if (S.orig) { g.globalAlpha = 0.22; g.drawImage(IMG_EL, 0, 0, w, h); g.globalAlpha = 1; }
+  const k = S.k; // 0..K  (K = passo finale di ripasso)
+  const prima = unione(Math.min(k, K));
+  // tratti vecchi, in grigio chiaro
+  const vecchi = document.createElement("canvas"); vecchi.width = w; vecchi.height = h;
+  const gv = vecchi.getContext("2d"); gv.drawImage(S.linee, 0, 0);
+  gv.globalCompositeOperation = "destination-in"; gv.drawImage(prima, 0, 0);
+  g.globalAlpha = 0.38; g.drawImage(vecchi, 0, 0); g.globalAlpha = 1;
+  // tratti nuovi, in nero
+  let nuovi;
+  if (k < K) nuovi = pezzo(S.masks[k], prima);
+  else { // ripasso: tutto quello che nessun passo ha preso
+    const tutte = unione(K); nuovi = pezzo(null_(w, h), tutte);
+  }
+  g.drawImage(nuovi, 0, 0);
+  if (S.aree && k < K) {
+    g.save(); g.strokeStyle = "#2F6FDE"; g.lineWidth = 2.5; g.setLineDash([8, 6]);
+    percorso(g, S.passi[k].area); g.stroke();
+    g.strokeStyle = "#D9534F"; percorso(g, S.passi[k].buchi); g.stroke(); g.restore();
+  }
+  return c;
+}
+function null_(w, h) { const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d"); g.fillStyle = "#000"; g.fillRect(0, 0, w, h); return c; }
+
+/* ---------- schermata ---------- */
+function disegna() {
+  const vista = document.getElementById("vista"), lat = document.getElementById("lat");
+  const K = S.passi.length, pronta = S.stato === "pronta" && K > 0;
+  if (S.img && S.linee) {
+    vista.style.width = Math.min(600, S.w) + "px";
+    let cv = vista.querySelector("canvas");
+    if (!cv) { vista.innerHTML = ""; cv = document.createElement("canvas"); vista.appendChild(cv); }
+    cv.width = S.w; cv.height = S.h;
+    cv.getContext("2d").drawImage(composizione(), 0, 0);
+  }
+  let h = `<label class="btn ${S.img ? "" : "pieno"}" for="f" style="cursor:pointer">${S.img ? "Cambia immagine" : "Scegli un'immagine"}</label><input type="file" id="f" accept="image/*">`;
+  if (S.img) h += `<button class="btn ${pronta ? "" : "pieno"}" data-a="analizza" ${S.stato === "analisi" ? "disabled" : ""}>${S.stato === "analisi" ? "Sto pensando ai passi… <span id=sec></span>" : (pronta ? "Rifai i passi" : "Dividi in passi")}</button>`;
+  if (S.stato === "errore") h += `<div class="avviso">${esc(S.errore)}</div>`;
+  if (pronta) {
+    const fin = S.k >= K, p = S.passi[S.k];
+    h += `<div class="passo"><div class="n">PASSO ${S.k + 1} DI ${K + 1}</div><div class="nome">${esc(fin ? "Il ripasso" : p.nome)}</div><div class="cons">${esc(fin ? "Ripassa le linee più importanti con più forza e aggiungi i piccoli dettagli che mancano." : p.consiglio)}</div></div>`;
+    h += `<div class="riga"><button class="btn" data-a="prec" ${S.k === 0 ? "disabled" : ""}>&larr; Indietro</button><button class="btn pieno" data-a="succ" ${S.k >= K ? "disabled" : ""}>Avanti &rarr;</button></div>`;
+    h += `<div class="punti">${Array.from({ length: K + 1 }, (_, i) => `<i class="${i === S.k ? "on" : (i < S.k ? "fatto" : "")}"></i>`).join("")}</div>`;
+  }
+  if (S.img) {
+    h += `<div class="pills"><button class="pill ${S.tipo === "auto" ? "on" : ""}" data-a="tipo" data-v="auto">Tipo: automatico</button><button class="pill ${S.tipo === "linee" ? "on" : ""}" data-a="tipo" data-v="linee">A linee</button><button class="pill ${S.tipo === "colori" ? "on" : ""}" data-a="tipo" data-v="colori">A colori</button></div>`;
+    h += `<label class="sl">Quanti dettagli nei tratti (ora: ${esc(S.tipoUsato === "linee" ? "immagine a linee" : "immagine a colori")})<input type="range" id="det" min="0" max="100" value="${S.dettaglio}"></label>`;
+    h += `<div class="pills"><button class="pill ${S.aree ? "on" : ""}" data-a="aree">Mostra le aree dell'IA</button><button class="pill ${S.orig ? "on" : ""}" data-a="orig">Immagine originale sotto</button></div>`;
+  }
+  if (pronta) h += `<div class="nota">${esc(S.soggetto)}${S.info ? " &middot; " + esc(S.info) : ""}</div><details><summary class="nota">Risposta grezza dell'IA</summary><pre>${esc(S.grezzo)}</pre></details>`;
+  if (!S.img) h += `<div class="nota">Pagina di prova: carica un'immagine, guarda se i tratti ricavati sono giusti, poi premi "Dividi in passi". Vedrai i passi uno dopo l'altro: i tratti già fatti in grigio chiaro, quelli nuovi in nero.</div>`;
+  lat.innerHTML = h;
+  const f = document.getElementById("f"); if (f) f.onchange = e => carica(e.target.files[0]);
+  const det = document.getElementById("det"); if (det) det.onchange = e => { S.dettaglio = +e.target.value; calcolaLinee(); disegna(); };
+}
+
+async function carica(file) {
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  try {
+    const im = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    let w = im.naturalWidth, h = im.naturalHeight; const k = Math.min(1, 1000 / Math.max(w, h));
+    w = Math.round(w * k); h = Math.round(h * k);
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(im, 0, 0, w, h);
+    IMG_EL = c;
+    S = Object.assign(S, { img: c.toDataURL("image/jpeg", 0.85), w, h, stato: "vuota", passi: [], masks: [], k: 0, errore: "", grezzo: "", soggetto: "" });
+    calcolaLinee();
+  } catch (e) { S.stato = "errore"; S.errore = "Non riesco ad aprire questa immagine."; }
+  finally { URL.revokeObjectURL(url); }
+  const v = document.getElementById("vista"); const cv = v.querySelector("canvas"); if (cv) cv.remove();
+  disegna();
+}
+
+/* ---------- risposta dell'IA ---------- */
+function poligoni(v) {
+  if (!Array.isArray(v)) return [];
+  const out = [];
+  v.forEach(p => {
+    if (!Array.isArray(p)) return;
+    const pts = p.filter(q => Array.isArray(q) && q.length >= 2 && isFinite(q[0]) && isFinite(q[1])).map(q => [Math.max(0, Math.min(1000, +q[0])), Math.max(0, Math.min(1000, +q[1]))]);
+    if (pts.length >= 3) out.push(pts);
+  });
+  return out;
+}
+function leggiRisposta(testo) {
+  let t = String(testo || "").trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+  const i = t.indexOf("{"), j = t.lastIndexOf("}"); if (i < 0 || j < 0) throw new SyntaxError("risposta senza dati");
+  const o = JSON.parse(t.slice(i, j + 1));
+  if (o.refused) return { rifiutata: o.reason || "" };
+  const passi = (Array.isArray(o.passi) ? o.passi : []).map(p => ({
+    nome: String(p.nome || "").slice(0, 60), consiglio: String(p.consiglio || "").slice(0, 300),
+    area: poligoni(p.area), buchi: poligoni(p.buchi)
+  })).filter(p => p.area.length);
+  if (passi.length < 2) throw new SyntaxError("passi mancanti");
+  return { soggetto: String(o.soggetto || ""), passi };
+}
+
+let timer = null;
+async function analizza() {
+  const url = urlProxy();
+  if (!url) { S.stato = "errore"; S.errore = "Manca l'indirizzo del servizio: inseriscilo in Impostazioni dell'app Disegno."; return disegna(); }
+  S.stato = "analisi"; S.errore = ""; disegna();
+  const t0 = Date.now();
+  timer = setInterval(() => { const e = document.getElementById("sec"); if (e) e.textContent = Math.round((Date.now() - t0) / 1000) + " s"; }, 500);
+  const ctrl = new AbortController(), to = setTimeout(() => ctrl.abort(), 150000);
+  try {
+    const r = await fetch(url, { method: "POST", body: JSON.stringify({ prompt: PROMPT, image: S.img.split(",")[1], mime: "image/jpeg" }), signal: ctrl.signal });
+    const j = await r.json();
+    if (!j.ok) throw Object.assign(new Error(j.error || "errore"), { codice: j.code || "SRV" });
+    S.grezzo = j.text || "";
+    const ris = leggiRisposta(j.text);
+    if (ris.rifiutata !== undefined) { S.stato = "errore"; S.errore = "Questa immagine non posso usarla" + (ris.rifiutata ? ": " + ris.rifiutata : "."); }
+    else {
+      S.passi = ris.passi; S.soggetto = ris.soggetto; S.k = 0; costruisciMaschere();
+      S.stato = "pronta"; S.info = (j.modello || "") + (j.ms ? ", " + Math.round(j.ms / 1000) + " s" : "");
+    }
+  } catch (e) {
+    S.stato = "errore";
+    if (e.codice === "QUOTA" || e.codice === "LIMITE") S.errore = "Il servizio gratuito è al limite per ora. Riprova tra poco.";
+    else if (e.codice) S.errore = "Il servizio ha risposto con un errore: " + e.message;
+    else if (e.name === "AbortError") S.errore = "Il servizio ci mette troppo. Riprova.";
+    else if (e instanceof SyntaxError) S.errore = "Non sono riuscito a leggere la risposta dell'IA. Riprova.";
+    else S.errore = "Non riesco a raggiungere il servizio (" + e.message + ").";
+  } finally { clearTimeout(to); clearInterval(timer); }
+  disegna();
+}
+
+document.addEventListener("click", ev => {
+  const el = ev.target.closest("[data-a]"); if (!el || el.disabled) return;
+  const a = el.dataset.a, K = S.passi.length;
+  if (a === "analizza") analizza();
+  else if (a === "succ") { if (S.k < K) { S.k++; disegna(); } }
+  else if (a === "prec") { if (S.k > 0) { S.k--; disegna(); } }
+  else if (a === "aree") { S.aree = !S.aree; disegna(); }
+  else if (a === "orig") { S.orig = !S.orig; disegna(); }
+  else if (a === "tipo") { S.tipo = el.dataset.v; calcolaLinee(); disegna(); }
+});
+disegna();
+window.__S = () => S; // per le verifiche
+</script>
+</body>
+</html>

@@ -86,7 +86,7 @@ svg text{user-select:none}
 <script>
 "use strict";
 /* ===== Dati e impostazioni ===== */
-const VERSIONE = "1.5";
+const VERSIONE = "1.6";
 const CFG = window.DISEGNO_CONFIG || {};
 const CHIAVE_GUIDE = "disegno.guide.v2", CHIAVE_IMP = "disegno.impostazioni.v1";
 const MAX_GUIDE = 12, PASSI = 10;
@@ -589,6 +589,7 @@ function schermataImpostazioni() {
       <div id="esitoProva" class="nota" role="status"></div>
       <div class="nota">Versione ${VERSIONE}. Le guide e le immagini restano solo su questo tablet; l'immagine viene inviata al servizio IA solo quando crei una guida.</div>
       <a class="btn" style="width:260px" href="prova.html">Prova di precisione</a>
+      <a class="btn" style="width:260px" href="prova2.html">Prova passo dopo passo</a>
       <button class="elimina" style="text-align:left;padding:0" data-act="cancellatutto">Cancella tutte le guide</button>
     </div></div></div>`;
 }
