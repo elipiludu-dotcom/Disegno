@@ -42,6 +42,10 @@ button,label{font-family:inherit;color:inherit;cursor:pointer;-webkit-tap-highli
 .passo .n{font-size:13px;color:#5C5C5C;font-weight:700;letter-spacing:.04em}
 .passo .nome{font-size:24px;font-weight:800;margin:2px 0 6px;line-height:1.15}
 .passo .cons{font-size:18px;line-height:1.4}
+.passo .cont{font-size:14px;line-height:1.35;color:#5C5C5C;margin-top:6px}
+.riga2{display:flex;gap:10px}
+.riga2 .btn{flex:1;min-height:76px;font-size:21px}
+.btn.giallo{background:#fff}
 .punti{display:flex;gap:8px;flex-wrap:wrap}
 .punti button{width:44px;height:44px;border-radius:22px;border:1.5px solid #1B1B1B;background:#fff;font-size:16px;font-weight:700;padding:0}
 .punti button.on{background:#1B1B1B;color:#fff}
@@ -67,6 +71,7 @@ input[type=file]{display:none}
 "use strict";
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const MAXLATO = 900;      // lato massimo dell'immagine di lavoro
+const MAXGRANDE = 1700;   // lato massimo dell'immagine mostrata (nitida)
 const DURATA = 90;        // secondi di un video a velocità "Normale"
 
 let V = {
@@ -74,14 +79,14 @@ let V = {
   stato: "vuota", errore: "", lin: null, orig: null,
   paths: [], offs: null, total: 0, p: 0, play: false, vel: 1, sotto: false, fade: 0, opz: false,
   parti: [], tr: [], gruppi: null, partiIA: null, ai: null, idImg: 0, tmp: null, k: 0, pi: 0, pf: 0, maskOld: null, maskNew: null,
-  drawnP: 0
+  drawnP: 0, S: 1, W: 0, H: 0, hi: null, linH: null, linOld: null, linPrev: null, maskPrev: null
 };
 
 /* ---------- 1. i tratti dell'immagine ---------- */
-function calcolaLinee() {
-  const w = V.w, h = V.h, n = w * h;
+function alfa(src, w, h, tipoFisso) { // da immagine a "quanta linea c'è" in ogni punto (0-255)
+  const n = w * h;
   const c = document.createElement("canvas"); c.width = w; c.height = h;
-  const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(V.orig, 0, 0, w, h);
+  const g = c.getContext("2d", { willReadFrequently: true }); g.imageSmoothingQuality = "high"; g.drawImage(src, 0, 0, w, h);
   const d = g.getImageData(0, 0, w, h).data;
   const G = new Float32Array(n); let chiari = 0, sat = 0;
   for (let i = 0, p = 0; i < n; i++, p += 4) {
@@ -90,9 +95,8 @@ function calcolaLinee() {
     if (G[i] > 200) chiari++;
     sat += Math.max(r, gg, b) - Math.min(r, gg, b);
   }
-  let tipo = V.tipo;
+  let tipo = tipoFisso || V.tipo;
   if (tipo === "auto") tipo = (chiari / n > 0.72 && sat / n < 30) ? "linee" : "colori";
-  V.tipoUsato = tipo;
   const T = V.dettaglio / 100;
   const A = new Uint8ClampedArray(n);
   if (tipo === "linee") {
@@ -117,12 +121,34 @@ function calcolaLinee() {
       A[i] = Math.max(0, Math.min(255, (m - soglia) / larg * 255));
     }
   }
+  return { A, tipo };
+}
+function coloraLinee(A, w, h, r, gr, b) { // canvas con i tratti di un colore solo
   const out = document.createElement("canvas"); out.width = w; out.height = h;
   const og = out.getContext("2d"); const id = og.createImageData(w, h);
-  for (let i = 0, p = 0; i < n; i++, p += 4) { id.data[p] = 38; id.data[p + 1] = 38; id.data[p + 2] = 38; id.data[p + 3] = A[i]; }
+  for (let i = 0, p = 0, n = w * h; i < n; i++, p += 4) { id.data[p] = r; id.data[p + 1] = gr; id.data[p + 2] = b; id.data[p + 3] = A[i]; }
   og.putImageData(id, 0, 0);
-  V.lin = out;
+  return out;
+}
+function nitidezza(A) { // rende i bordi più netti (meno sfocati)
+  for (let i = 0; i < A.length; i++) { const v = A[i] / 255; A[i] = Math.max(0, Math.min(255, (v - 0.25) / 0.45 * 255)); }
   return A;
+}
+function calcolaLinee() { // lavoro a risoluzione media per trovare i tratti; poi la versione grande, nitida, per mostrarli
+  const r = alfa(V.orig, V.w, V.h); V.tipoUsato = r.tipo;
+  V.lin = coloraLinee(r.A, V.w, V.h, 38, 38, 38);
+  // versione grande
+  const W = V.W, H = V.H; let AH;
+  if (r.tipo === "linee") AH = alfa(V.hi, W, H, "linee").A;
+  else { // a colori: si ingrandisce il risultato
+    const c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(V.lin, 0, 0, W, H);
+    const d = g.getImageData(0, 0, W, H).data; AH = new Uint8ClampedArray(W * H); for (let i = 0; i < W * H; i++) AH[i] = d[i * 4 + 3];
+  }
+  nitidezza(AH);
+  V.linH = coloraLinee(AH, W, H, 20, 20, 20);
+  V.linOld = coloraLinee(AH, W, H, 20, 105, 125);   // tratti già fatti: verde petrolio
+  V.linPrev = coloraLinee(AH, W, H, 232, 120, 40);  // anteprima della parte
+  return r.A;
 }
 
 /* ---------- 2. assottigliare i tratti (scheletro) ---------- */
@@ -297,18 +323,18 @@ function ordina(paths, passi) {
   if (passi && passi.length && V.gruppi) {
     const perGruppo = new Map(); paths.forEach((P, i) => { const gi = V.gruppi.lab[i]; if (!perGruppo.has(gi)) perGruppo.set(gi, []); perGruppo.get(gi).push(P); });
     const visti = new Set(), lista = [], da = [], info = []; let cx = null, cy = 0;
-    const aggiungi = (gs, nome, consiglio) => {
+    const aggiungi = (gs, nome, consiglio, cont) => {
       const inizio = lista.length;
       gs.forEach(gi => {
         const l = perGruppo.get(gi); if (!l || visti.has(gi)) return; visti.add(gi);
         if (cx === null) { let top = l[0], ty = 1e9; l.forEach(P => { let y0 = 1e9; for (let k = 0; k < P.xy.length / 2; k++) y0 = Math.min(y0, P.xy[2 * k + 1]); if (y0 < ty) { ty = y0; top = P; } }); cx = top.xy[0]; cy = top.xy[1]; }
         const r = ordinaGruppo(l, cx, cy); cx = r.cx; cy = r.cy; r.out.forEach(P => lista.push(P));
       });
-      if (lista.length > inizio) { da.push(inizio); info.push({ nome, consiglio }); }
+      if (lista.length > inizio) { da.push(inizio); info.push({ nome, consiglio, cont }); }
     };
-    passi.forEach(p => aggiungi(p.gruppi, p.nome, p.consiglio));
+    passi.forEach(p => aggiungi(p.gruppi, p.nome, p.consiglio, p.cont || []));
     const resto = [...perGruppo.keys()].filter(gi => !visti.has(gi)).sort((a, b) => a - b);
-    if (resto.length) aggiungi(resto, "Gli ultimi dettagli", "Aggiungi i piccoli tratti che mancano.");
+    if (resto.length) aggiungi(resto, "Gli ultimi dettagli", "Aggiungi i piccoli tratti che mancano.", []);
     return { lista, da, info };
   }
   // senza IA: ordine semplice, diviso in 8 pezzi di uguale lunghezza
@@ -329,15 +355,17 @@ function preparaPercorsi(res) {
   V.paths.forEach((p, i) => { V.offs[i] = o; o += p.len; });
   V.total = o;
   let da = res.da.slice(), info = res.info ? res.info.slice() : null;
-  if (!info) { // parti semplici: quelle troppo piccole si uniscono alla precedente
-    const lungP = i => (i + 1 < da.length ? V.offs[da[i + 1]] : V.total) - V.offs[da[i]];
-    for (let i = da.length - 1; i >= 1; i--) if (lungP(i) < V.total * 0.02) da.splice(i, 1);
+  const lungP = i => (i + 1 < da.length ? V.offs[da[i + 1]] : V.total) - V.offs[da[i]];
+  for (let i = da.length - 1; i >= 1; i--) if (lungP(i) < V.total * (info ? 0.03 : 0.02)) { // le parti troppo piccole si uniscono alla precedente
+    if (info) info[i - 1] = { nome: info[i - 1].nome, consiglio: info[i - 1].consiglio, cont: [...(info[i - 1].cont || []), ...(info[i].cont || [])] };
+    da.splice(i, 1); if (info) info.splice(i, 1);
   }
   V.parti = da.map((a, i) => {
     const b = i + 1 < da.length ? da[i + 1] : V.paths.length;
     return { a, b, off: V.offs[a], fine: b < V.paths.length ? V.offs[b] : V.total,
       nome: info ? info[i].nome : "Parte " + (i + 1),
-      consiglio: info ? info[i].consiglio : "Disegna i tratti neri che compaiono, partendo da dove inizia la punta blu. I tratti grigi sono già fatti." };
+      cont: info ? [...new Set(info[i].cont || [])] : [],
+      consiglio: info ? info[i].consiglio : "Disegna i tratti che compaiono, partendo da dove inizia il pallino arancione. I tratti verdi sono già fatti." };
   });
 }
 
@@ -356,6 +384,7 @@ function puntoSu(path, d) {
 }
 function tracciaIntervallo(g, p0, p1) { // disegna nella "maschera" un pennello spesso come il tratto vero
   if (p1 <= p0 || !V.paths.length) return;
+  g.save(); g.setTransform(V.S, 0, 0, V.S, 0, 0);
   g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = "#000";
   for (let i = cercaPercorso(p0); i < V.paths.length && V.offs[i] < p1; i++) {
     const P = V.paths[i], a = Math.max(0, p0 - V.offs[i]), b = Math.min(P.len, p1 - V.offs[i]);
@@ -369,52 +398,55 @@ function tracciaIntervallo(g, p0, p1) { // disegna nella "maschera" un pennello 
     }
     g.lineWidth = Math.max(pw, P.wd[e[2]]); g.beginPath(); g.moveTo(px, py); g.lineTo(e[0], e[1]); g.stroke();
   }
+  g.restore();
 }
 function impostaParte(k) {
   k = Math.max(0, Math.min(V.parti.length - 1, k));
   V.k = k; V.pi = V.parti[k].off; V.pf = V.parti[k].fine; V.fade = 0;
-  V.maskOld.getContext("2d").clearRect(0, 0, V.w, V.h); tracciaIntervallo(V.maskOld.getContext("2d"), 0, V.pi);
-  V.maskNew.getContext("2d").clearRect(0, 0, V.w, V.h); V.drawnP = V.pi; V.p = V.pi;
+  V.maskOld.getContext("2d").clearRect(0, 0, V.W, V.H); tracciaIntervallo(V.maskOld.getContext("2d"), 0, V.pi);
+  V.maskPrev.getContext("2d").clearRect(0, 0, V.W, V.H); tracciaIntervallo(V.maskPrev.getContext("2d"), V.pi, V.pf);
+  V.maskNew.getContext("2d").clearRect(0, 0, V.W, V.H); V.drawnP = V.pi; V.p = V.pi;
 }
 function aggiornaSkel(p) {
   const g = V.maskNew.getContext("2d");
-  if (p < V.drawnP) { g.clearRect(0, 0, V.w, V.h); V.drawnP = V.pi; }
-  tracciaIntervallo(g, V.drawnP, p); V.drawnP = p;
-}
-function aggiornaSkel(p) {
-  const g = V.maskNew.getContext("2d");
-  if (p < V.drawnP) { g.clearRect(0, 0, V.w, V.h); V.drawnP = V.pi; }
+  if (p < V.drawnP) { g.clearRect(0, 0, V.W, V.H); V.drawnP = V.pi; }
   tracciaIntervallo(g, V.drawnP, p); V.drawnP = p;
 }
 function aggiornaCap() {
   const n = document.getElementById("capn"), t = document.getElementById("capt"), c = document.getElementById("capc"); if (!n || !V.parti.length) return;
   const P = V.parti[V.k];
   n.textContent = "PARTE " + (V.k + 1) + " DI " + V.parti.length; t.textContent = P.nome; c.textContent = P.consiglio;
+  const k = document.getElementById("capk"); if (k) k.textContent = P.cont && P.cont.length ? "Tratti di questa parte: " + P.cont.join(", ") : "";
 }
 function mostra() {
   const cv = document.getElementById("cv"); if (!cv) return;
-  const g = cv.getContext("2d"), w = V.w, h = V.h;
-  g.fillStyle = "#fff"; g.fillRect(0, 0, w, h);
-  if (V.sotto) { g.globalAlpha = 0.2; g.drawImage(V.orig, 0, 0, w, h); g.globalAlpha = 1; }
-  if (!V.tmp) { V.tmp = document.createElement("canvas"); V.tmp.width = w; V.tmp.height = h; }
+  const g = cv.getContext("2d"), w = V.w, h = V.h, W = V.W, H = V.H, S = V.S;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1;
+  g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
+  if (V.sotto) { g.globalAlpha = 0.2; g.drawImage(V.hi, 0, 0, W, H); g.globalAlpha = 1; }
+  if (!V.tmp) { V.tmp = document.createElement("canvas"); V.tmp.width = W; V.tmp.height = H; }
   const tg = V.tmp.getContext("2d");
-  const parte = (mask, alfa) => {
-    tg.globalCompositeOperation = "source-over"; tg.clearRect(0, 0, w, h); tg.drawImage(V.lin, 0, 0);
+  const parte = (img, mask, alfa) => {
+    tg.globalCompositeOperation = "source-over"; tg.clearRect(0, 0, W, H); tg.drawImage(img, 0, 0);
     tg.globalCompositeOperation = "destination-in"; tg.drawImage(mask, 0, 0);
     g.globalAlpha = alfa; g.drawImage(V.tmp, 0, 0); g.globalAlpha = 1;
   };
-  parte(V.maskOld, 0.33);   // le parti già fatte, in grigio chiaro
-  if (V.fade > 0) { g.globalAlpha = V.fade; g.drawImage(V.lin, 0, 0); g.globalAlpha = 1; }
-  parte(V.maskNew, 1 - V.fade); // la parte di adesso, in nero
+  if (V.p < V.pf - 0.01 && V.fade === 0) parte(V.linPrev, V.maskPrev, 0.28); // dove andranno i tratti di questa parte, in arancione chiaro
+  parte(V.linOld, V.maskOld, 0.9);   // le parti già fatte, in verde petrolio
+  if (V.fade > 0) { g.globalAlpha = V.fade; g.drawImage(V.linH, 0, 0); g.globalAlpha = 1; }
+  parte(V.linH, V.maskNew, 1 - V.fade); // la parte di adesso, in nero
+  g.setTransform(S, 0, 0, S, 0, 0);
+  const COL = "#E8590C";
   if (V.play || (V.p > V.pi && V.p < V.pf)) { // la punta della matita
     const pp = Math.min(V.p, V.total - 0.01), i = cercaPercorso(pp), pt = puntoSu(V.paths[i], pp - V.offs[i]);
-    g.beginPath(); g.arc(pt[0], pt[1], Math.max(5, w / 140), 0, 7); g.fillStyle = "rgba(47,111,222,.22)"; g.fill();
-    g.beginPath(); g.arc(pt[0], pt[1], Math.max(2.5, w / 300), 0, 7); g.fillStyle = "#2F6FDE"; g.fill();
+    g.beginPath(); g.arc(pt[0], pt[1], Math.max(5, w / 140), 0, 7); g.fillStyle = "rgba(232,89,12,.25)"; g.fill();
+    g.beginPath(); g.arc(pt[0], pt[1], Math.max(2.5, w / 300), 0, 7); g.fillStyle = COL; g.fill();
   } else if (V.p <= V.pi && V.paths.length) { // dove inizia la parte
     const i = cercaPercorso(V.pi), P = V.paths[i], x = P.xy[0], y = P.xy[1];
-    g.beginPath(); g.arc(x, y, Math.max(7, w / 100), 0, 7); g.strokeStyle = "#2F6FDE"; g.lineWidth = 2; g.stroke();
-    g.beginPath(); g.arc(x, y, Math.max(2.5, w / 300), 0, 7); g.fillStyle = "#2F6FDE"; g.fill();
+    g.beginPath(); g.arc(x, y, Math.max(7, w / 100), 0, 7); g.strokeStyle = COL; g.lineWidth = 2; g.stroke();
+    g.beginPath(); g.arc(x, y, Math.max(2.5, w / 300), 0, 7); g.fillStyle = COL; g.fill();
   }
+  g.setTransform(1, 0, 0, 1, 0, 0);
   const sl = document.getElementById("sl"); if (sl && document.activeElement !== sl) sl.value = V.pf > V.pi ? Math.round((V.p - V.pi) / (V.pf - V.pi) * 1000) : 0;
   const t = document.getElementById("tm"); if (t) t.textContent = tempo();
 }
@@ -448,14 +480,14 @@ const CFG = window.DISEGNO_CONFIG || {};
 const leggi = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
 const urlProxy = () => ((leggi("disegno.impostazioni.v1", {}).proxyUrl) || CFG.PROXY_URL || "").trim();
 const promptGruppi = N => [
-  "Questa immagine mostra un disegno diviso in " + N + " GRUPPI di tratti: ogni gruppo ha un colore diverso e un numero in un cerchio.",
-  "Il disegno deve essere ricopiato a mano su carta, a matita, da un ragazzo di 11 anni che sa già disegnare bene, un passo alla volta.",
-  "Decidi in che ordine un bravo disegnatore disegnerebbe i gruppi: si parte dalle forme grandi e riconoscibili (per esempio il contorno dei capelli, il cappello, l'ovale del viso) e si finisce con i piccoli dettagli. Metti i gruppi in da 4 a 10 passi.",
-  "Ogni gruppo deve comparire in UN solo passo e tutti i gruppi devono essere usati. Dentro un passo, elenca i gruppi nell'ordine in cui conviene disegnarli.",
-  'Per ogni passo scrivi "nome" (massimo 4 parole) e "consiglio" (una o due frasi in italiano semplice che dicono cosa sono i tratti di quei gruppi e come conviene disegnarli).',
-  "Descrivi SOLO ciò che si vede nei gruppi di quel passo: non inventare e non parlare di parti del disegno che non sono in quei gruppi.",
+  "Questa immagine mostra un disegno diviso in " + N + " GRUPPI di tratti: ogni gruppo ha un colore diverso e un numero in un cerchio. Sotto, in grigio chiarissimo, c'è il disegno intero.",
+  "Il disegno deve essere ricopiato a mano su carta, a matita, da un ragazzo di 11 anni che sa già disegnare bene, un pezzo alla volta.",
+  "PRIMA guarda con attenzione ogni gruppo, uno per uno, e scrivi in \"gruppi\" che cosa rappresentano i suoi tratti (da 1 a 4 parole, per esempio \"bordo del cappello\", \"occhio sinistro\", \"ciuffo a destra\"). Se non sei sicuro scrivi \"tratti vari\". Descrivi solo quello che vedi nel gruppo.",
+  "POI metti i gruppi in da 4 a 9 passi, nell'ordine in cui li disegnerebbe un bravo disegnatore: prima le forme grandi (contorno dei capelli, cappello, ovale del viso), poi i dettagli, per ultimi i tratti piccoli.",
+  "Regole: ogni gruppo compare in UN solo passo e tutti i gruppi sono usati. Se un elemento (per esempio i capelli o il cappello) è fatto da più gruppi, mettili TUTTI nello stesso passo. Ogni passo deve avere almeno 2 gruppi, tranne al massimo uno. Dentro un passo elenca i gruppi nell'ordine in cui conviene disegnarli.",
+  'Per ogni passo scrivi "nome" (massimo 4 parole) e "consiglio" (una o due frasi in italiano semplice su come disegnare quei tratti). Nome e consiglio devono parlare SOLO di ciò che hai descritto nei gruppi di quel passo.',
   "Rispondi SOLO con questo JSON:",
-  '{"passi":[{"gruppi":[1,2],"nome":"...","consiglio":"..."}]}',
+  '{"gruppi":[{"n":1,"cosa":"..."}],"passi":[{"gruppi":[1,2],"nome":"...","consiglio":"..."}]}',
   'Se l\'immagine non è adatta (violenta, volgare, non è un disegno) rispondi SOLO con {"refused":true,"reason":"breve spiegazione in italiano"}.'
 ].join("\n");
 function leggiRisposta(testo, N) {
@@ -468,6 +500,8 @@ function leggiRisposta(testo, N) {
     nome: String(p.nome || "").slice(0, 60), consiglio: String(p.consiglio || "").slice(0, 320)
   })).filter(p => p.gruppi.length && p.nome);
   if (passi.length < 2) throw new SyntaxError("passi mancanti");
+  const cosa = {}; (Array.isArray(o.gruppi) ? o.gruppi : []).forEach(x => { const n = Number(x && x.n); if (n >= 1 && n <= N && x.cosa) cosa[n] = String(x.cosa).slice(0, 40); });
+  passi.forEach(p => { p.cont = [...new Set(p.gruppi.map(g => cosa[g]).filter(c => c && !/^tratti vari$/i.test(c)))]; });
   return { passi };
 }
 let timerAI = null;
@@ -519,17 +553,17 @@ function disegna() {
   if (V.img) {
     let cv = document.getElementById("cv");
     if (!cv) { vista.innerHTML = '<canvas id="cv"></canvas>'; cv = document.getElementById("cv"); }
-    if (cv.width !== V.w || cv.height !== V.h) { cv.width = V.w; cv.height = V.h; }
-    if (V.stato === "lavoro") { const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, V.w, V.h); g.fillStyle = "#5C5C5C"; g.font = "28px system-ui"; g.textAlign = "center"; g.fillText("Preparo il disegno…", V.w / 2, V.h / 2); }
+    if (cv.width !== V.W || cv.height !== V.H) { cv.width = V.W; cv.height = V.H; }
+    if (V.stato === "lavoro") { const g = cv.getContext("2d"); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = "#fff"; g.fillRect(0, 0, V.W, V.H); g.fillStyle = "#5C5C5C"; g.font = "40px system-ui"; g.textAlign = "center"; g.fillText("Preparo il disegno…", V.W / 2, V.H / 2); }
     else if (pronta) mostra();
   }
   let h = "";
   if (V.stato === "errore") h += `<div class="avviso">${esc(V.errore)}</div>`;
   if (pronta) {
     const ultima = V.k === V.parti.length - 1, finita = fineParte(), inizio = V.p <= V.pi;
-    h += `<div class="passo"><div class="n" id="capn"></div><div class="nome" id="capt"></div><div class="cons" id="capc"></div></div>`;
-    const testo = V.play ? "&#10074;&#10074; Pausa" : (finita ? "&#8635; Rivedi questa parte" : (inizio ? "&#9654; Avvia questa parte" : "&#9654; Continua"));
-    h += `<button class="btn pieno" data-a="play">${testo}</button>`;
+    h += `<div class="passo"><div class="n" id="capn"></div><div class="nome" id="capt"></div><div class="cons" id="capc"></div><div class="cont" id="capk"></div></div>`;
+    const lbl = finita ? "&#8635; Rivedi" : (inizio ? "&#9654; Avvia" : "&#9654; Continua");
+    h += `<div class="riga2"><button class="btn ${V.play ? "" : "pieno"}" data-a="play" ${V.play ? "disabled" : ""}>${lbl}</button><button class="btn ${V.play ? "pieno" : ""}" data-a="pausa" ${V.play ? "" : "disabled"}>&#10074;&#10074; Pausa</button></div>`;
     h += `<div class="riga"><button class="btn med" data-a="partesucc" ${ultima ? "disabled" : ""} style="${finita && !ultima ? "background:#1B1B1B;color:#fff" : ""}">Parte dopo &rarr;</button><button class="txt" data-a="parteprec" ${V.k === 0 ? "disabled" : ""} style="flex:none;width:auto">&larr; Prima</button></div>`;
     h += `<div class="punti">` + V.parti.map((P, i) => `<button class="${i === V.k ? "on" : (i < V.k ? "fatto" : "")}" data-a="vaiparte" data-v="${i}">${i + 1}</button>`).join("") + `</div>`;
     if (V.ai) {
@@ -567,8 +601,8 @@ function prepara(chiediIA) {
       V.tr = tr;
       V.gruppi = raggruppa(tr, tr.length < 40 ? Math.max(4, Math.floor(tr.length / 3)) : 16);
       preparaPercorsi(ordina(tr, null));
-      V.maskOld = document.createElement("canvas"); V.maskOld.width = V.w; V.maskOld.height = V.h;
-      V.maskNew = document.createElement("canvas"); V.maskNew.width = V.w; V.maskNew.height = V.h; V.tmp = null;
+      const mk = () => { const c = document.createElement("canvas"); c.width = V.W; c.height = V.H; return c; };
+      V.maskOld = mk(); V.maskNew = mk(); V.maskPrev = mk(); V.tmp = null;
       impostaParte(0);
       V.stato = "pronta";
     } catch (e) { V.stato = "errore"; V.errore = "Qualcosa non ha funzionato: " + e.message; }
@@ -577,7 +611,7 @@ function prepara(chiediIA) {
   }, 30);
 }
 
-function ritaglia(c) { // toglie il bianco attorno al disegno, così occupa tutto lo spazio
+function ritaglia(c, lato, tetto) { // toglie il bianco attorno al disegno, così occupa tutto lo spazio
   const w = c.width, h = c.height, d = c.getContext("2d").getImageData(0, 0, w, h).data;
   let x0 = w, y0 = h, x1 = 0, y1 = 0;
   for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) { const p = (y * w + x) * 4; if (d[p] * 0.3 + d[p + 1] * 0.59 + d[p + 2] * 0.11 < 215) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
@@ -585,7 +619,7 @@ function ritaglia(c) { // toglie il bianco attorno al disegno, così occupa tutt
   const mx = Math.round((x1 - x0) * 0.04) + 6, my = Math.round((y1 - y0) * 0.04) + 6;
   x0 = Math.max(0, x0 - mx); y0 = Math.max(0, y0 - my); x1 = Math.min(w, x1 + mx); y1 = Math.min(h, y1 + my);
   if ((x1 - x0) * (y1 - y0) > w * h * 0.85) return c;
-  const k = Math.min(MAXLATO / (x1 - x0), MAXLATO / (y1 - y0), 2.5), nw = Math.round((x1 - x0) * k), nh = Math.round((y1 - y0) * k);
+  const k = Math.min(lato / (x1 - x0), lato / (y1 - y0), tetto), nw = Math.round((x1 - x0) * k), nh = Math.round((y1 - y0) * k);
   const o = document.createElement("canvas"); o.width = nw; o.height = nh;
   const g = o.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, nw, nh); g.drawImage(c, x0, y0, x1 - x0, y1 - y0, 0, 0, nw, nh);
   return o;
@@ -595,13 +629,15 @@ async function carica(file) {
   const url = URL.createObjectURL(file);
   try {
     const im = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
-    let w = im.naturalWidth, h = im.naturalHeight; const k = Math.min(1, 1600 / Math.max(w, h));
+    let w = im.naturalWidth, h = im.naturalHeight; const k = Math.min(1, 2400 / Math.max(w, h));
     w = Math.round(w * k); h = Math.round(h * k);
     let c = document.createElement("canvas"); c.width = w; c.height = h;
     const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(im, 0, 0, w, h);
-    c = ritaglia(c);
-    if (Math.max(c.width, c.height) > MAXLATO) { const k2 = MAXLATO / Math.max(c.width, c.height), o = document.createElement("canvas"); o.width = Math.round(c.width * k2); o.height = Math.round(c.height * k2); o.getContext("2d").drawImage(c, 0, 0, o.width, o.height); c = o; }
-    V.orig = c; V.img = true; V.w = c.width; V.h = c.height; V.errore = ""; V.parti = []; V.k = 0; V.opz = false;
+    c = ritaglia(c, MAXGRANDE, 3);
+    if (Math.max(c.width, c.height) > MAXGRANDE) { const k2 = MAXGRANDE / Math.max(c.width, c.height), o = document.createElement("canvas"); o.width = Math.round(c.width * k2); o.height = Math.round(c.height * k2); const og = o.getContext("2d"); og.imageSmoothingQuality = "high"; og.drawImage(c, 0, 0, o.width, o.height); c = o; }
+    V.hi = c; V.W = c.width; V.H = c.height;
+    const k3 = Math.min(1, MAXLATO / Math.max(c.width, c.height)), o3 = document.createElement("canvas"); o3.width = Math.round(c.width * k3); o3.height = Math.round(c.height * k3); const g3 = o3.getContext("2d"); g3.imageSmoothingQuality = "high"; g3.drawImage(c, 0, 0, o3.width, o3.height);
+    V.orig = o3; V.S = V.W / o3.width; V.img = true; V.w = o3.width; V.h = o3.height; V.errore = ""; V.parti = []; V.k = 0; V.opz = false;
     const cv = document.getElementById("cv"); if (cv) cv.remove();
     prepara(true);
   } catch (e) { V.stato = "errore"; V.errore = "Non riesco ad aprire questa immagine."; disegna(); }
@@ -613,10 +649,11 @@ document.addEventListener("click", ev => {
   const el = ev.target.closest("[data-a]"); if (!el || el.disabled) return;
   const a = el.dataset.a;
   if (a === "play") {
-    if (V.play) { V.play = false; disegna(); return; }
+    if (V.play) return;
     if (fineParte()) { impostaParte(V.k); }
     V.play = true; ultimo = 0; disegna(); requestAnimationFrame(ciclo);
   }
+  else if (a === "pausa") { V.play = false; disegna(); }
   else if (a === "indietro") vai(V.p - velocita() * 5);
   else if (a === "parteprec") vaiParte(V.k - 1);
   else if (a === "partesucc") vaiParte(V.k + 1);
