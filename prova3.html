@@ -536,6 +536,53 @@ function leggiRisposta(testo, N) {
   passi.forEach(p => { p.cont = [...new Set(p.gruppi.map(g => cosa[g]).filter(c => c && !/^tratti vari$/i.test(c)))]; });
   return { passi };
 }
+/* ---------- 6b. controllo: l'IA riguarda ogni passo e riscrive i testi guardando solo i suoi tratti ---------- */
+function tavolaPassi() { // un riquadro per passo: i tratti di quel passo in rosso, il resto in grigio chiarissimo
+  const P = V.parti.map((p, i) => i).filter(i => !V.parti[i].ombra), n = P.length;
+  const cols = Math.ceil(Math.sqrt(n * V.h / V.w * 1.2)) || 1, righe = Math.ceil(n / cols);
+  const cw = Math.round(Math.min(560, 1900 / cols)), ch = Math.round(cw * V.h / V.w), s = cw / V.w;
+  const c = document.createElement("canvas"); c.width = cols * cw; c.height = righe * ch;
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+  P.forEach((k, idx) => {
+    const ox = (idx % cols) * cw, oy = Math.floor(idx / cols) * ch;
+    g.save(); g.beginPath(); g.rect(ox, oy, cw, ch); g.clip();
+    g.globalAlpha = 0.18; g.drawImage(V.lin, ox, oy, cw, ch); g.globalAlpha = 1;
+    g.translate(ox, oy); g.scale(s, s); g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = "#D6001C"; g.lineWidth = Math.max(2.2, 3.2 / s);
+    const pa = V.parti[k];
+    for (let i = pa.a; i < pa.b; i++) { const xy = V.paths[i].xy; g.beginPath(); for (let q = 0; q < xy.length / 2; q++) q ? g.lineTo(xy[2 * q], xy[2 * q + 1]) : g.moveTo(xy[2 * q], xy[2 * q + 1]); g.stroke(); }
+    g.restore();
+    g.strokeStyle = "#999"; g.lineWidth = 2; g.strokeRect(ox + 1, oy + 1, cw - 2, ch - 2);
+    g.fillStyle = "#fff"; g.fillRect(ox + 6, oy + 6, 118, 36); g.fillStyle = "#000"; g.font = "bold 24px system-ui"; g.textAlign = "left"; g.textBaseline = "top"; g.fillText("PASSO " + (idx + 1), ox + 12, oy + 10);
+  });
+  V.passiSheet = P;
+  return c;
+}
+const promptControllo = n => [
+  "Questa immagine contiene " + n + " riquadri numerati, uno per ogni PASSO di un disegno da ricopiare a mano. In ogni riquadro i tratti ROSSI sono quelli che si disegnano in quel passo; il disegno in grigio chiarissimo è solo il riferimento.",
+  "Per ogni passo guarda SOLO i tratti rossi e scrivi:",
+  '"nome": massimo 4 parole, che dice cosa sono i tratti rossi;',
+  '"consiglio": una o due frasi in italiano semplice, per un ragazzo di 11 anni che sa già disegnare, su cosa sono questi tratti e come conviene disegnarli;',
+  '"contiene": elenco breve (da 1 a 4 voci) di ciò che i tratti rossi contengono davvero. Sii onesto: se mescolano cose diverse (per esempio capelli e un occhio) scrivile tutte; se non sei sicuro scrivi "tratti vari".',
+  "Non descrivere ciò che è solo in grigio e non inventare.",
+  "Rispondi SOLO con questo JSON:",
+  '{"passi":[{"n":1,"nome":"...","consiglio":"...","contiene":["..."]}]}',
+  'Se l\'immagine non è adatta rispondi SOLO con {"refused":true,"reason":"breve spiegazione in italiano"}.'
+].join("\n");
+function leggiControllo(testo, n) {
+  let t = String(testo || "").trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+  const i = t.indexOf("{"), j = t.lastIndexOf("}"); if (i < 0 || j < 0) throw new SyntaxError("risposta senza dati");
+  const o = JSON.parse(t.slice(i, j + 1)); if (o.refused) return null;
+  const out = new Array(n).fill(null);
+  (Array.isArray(o.passi) ? o.passi : []).forEach(p => { const k = Number(p && p.n); if (k >= 1 && k <= n && p.nome && p.consiglio) out[k - 1] = { nome: String(p.nome).slice(0, 60), consiglio: String(p.consiglio).slice(0, 320), cont: (Array.isArray(p.contiene) ? p.contiene : []).map(x => String(x).slice(0, 40)).filter(x => x && !/^tratti vari$/i.test(x)).slice(0, 4) }; });
+  return out;
+}
+async function chiamaIA(prompt, canvas, ctrl) {
+  const img = canvas.toDataURL("image/jpeg", 0.88).split(",")[1];
+  const r = await fetch(urlProxy(), { method: "POST", body: JSON.stringify({ prompt, image: img, mime: "image/jpeg" }), signal: ctrl.signal });
+  const j = await r.json();
+  if (!j.ok) throw Object.assign(new Error(j.error || "errore"), { codice: j.code || "SRV" });
+  return j;
+}
 let timerAI = null;
 function messaggioErrore(e) {
   if (e.codice === "QUOTA" || e.codice === "LIMITE") return "Il servizio gratuito è al limite per ora.";
@@ -548,23 +595,34 @@ async function chiediParti() {
   const url = urlProxy(), id = V.idImg;
   if (!url) { V.ai = { stato: "no", msg: "Manca l'indirizzo del servizio IA (si inserisce in Impostazioni): le parti sono divise in modo semplice." }; return disegna(); }
   if (!V.gruppi) return;
-  V.ai = { stato: "attesa", msg: "" }; V.partiIA = null; disegna();
+  V.ai = { stato: "attesa", msg: "", fase: 1 }; V.partiIA = null; disegna();
   const t0 = Date.now(); clearInterval(timerAI);
   timerAI = setInterval(() => { const e = document.getElementById("aisec"); if (e) e.textContent = Math.round((Date.now() - t0) / 1000) + " s"; }, 500);
-  const ctrl = new AbortController(), to = setTimeout(() => ctrl.abort(), 150000);
+  const ctrl = new AbortController(), to = setTimeout(() => ctrl.abort(), 280000);
   try {
-    const img = tavolaGruppi().toDataURL("image/jpeg", 0.88).split(",")[1];
-    const r = await fetch(url, { method: "POST", body: JSON.stringify({ prompt: promptGruppi(V.gruppi.N), image: img, mime: "image/jpeg" }), signal: ctrl.signal });
-    const j = await r.json();
+    // fase 1: l'IA ordina i gruppi di tratti in passi
+    const j = await chiamaIA(promptGruppi(V.gruppi.N), tavolaGruppi(), ctrl);
     if (id !== V.idImg) return;
-    if (!j.ok) throw Object.assign(new Error(j.error || "errore"), { codice: j.code || "SRV" });
     V.grezzo = j.text || "";
     const ris = leggiRisposta(j.text, V.gruppi.N);
     if (ris.rifiutata !== undefined) V.ai = { stato: "errore", msg: "L'IA non usa questa immagine" + (ris.rifiutata ? ": " + ris.rifiutata : ".") };
-    else { V.partiIA = ris.passi; V.ai = { stato: "ok", msg: "", modello: j.modello || "" }; nuovoOrdine(); }
+    else {
+      V.partiIA = ris.passi; V.play = false;
+      preparaPercorsi(ordina(V.tr, V.partiIA)); impostaParte(0);
+      V.ai = { stato: "attesa", msg: "", fase: 2, modello: j.modello || "" }; disegna();
+      // fase 2: l'IA guarda i tratti di ogni passo e riscrive nome e consiglio
+      try {
+        const fogli = tavolaPassi(), j2 = await chiamaIA(promptControllo(V.passiSheet.length), fogli, ctrl);
+        if (id !== V.idImg) return;
+        const nuovi = leggiControllo(j2.text, V.passiSheet.length);
+        if (nuovi) nuovi.forEach((x, idx) => { if (x) { const p = V.parti[V.passiSheet[idx]]; p.nome = x.nome; p.consiglio = x.consiglio; p.cont = x.cont; } });
+        V.ai = { stato: "ok", msg: "", modello: j.modello || "", controllato: !!nuovi };
+      } catch (e2) { if (id !== V.idImg) return; V.ai = { stato: "ok", msg: "", modello: j.modello || "", controllato: false }; }
+    }
   } catch (e) {
     if (id !== V.idImg) return;
     V.ai = { stato: "errore", msg: messaggioErrore(e) + " Le parti sono divise in modo semplice." };
+    if (V.partiIA) { V.partiIA = null; preparaPercorsi(ordina(V.tr, null)); impostaParte(0); }
   } finally { clearTimeout(to); clearInterval(timerAI); }
   disegna();
 }
@@ -592,7 +650,7 @@ function disegna() {
   let h = "";
   if (V.stato === "errore") h += `<div class="avviso">${esc(V.errore)}</div>`;
   if (pronta && V.ai && V.ai.stato === "attesa") {
-    h += `<div class="passo"><div class="nome">Un momento…</div><div class="cons">L'IA sta riconoscendo le parti del disegno, così i passi seguono l'ordine giusto. Ci vuole qualche minuto: la guida parte appena ha finito.</div><div class="cont" style="font-size:18px;margin-top:10px"><span id="aisec">0 s</span> <span>(può servire qualche minuto)</span></div></div>`;
+    h += `<div class="passo"><div class="nome">Un momento…</div><div class="cons">${V.ai.fase === 2 ? "Fase 2 di 2: l'IA controlla che i testi corrispondano ai tratti di ogni parte." : "Fase 1 di 2: l'IA sta riconoscendo le parti del disegno."} Ci vuole qualche minuto: la guida parte appena ha finito.</div><div class="cont" style="font-size:18px;margin-top:10px"><span id="aisec">0 s</span> <span>(può servire qualche minuto)</span></div></div>`;
     h += `<button class="txt" data-a="salta" style="align-self:flex-start">Non aspettare: usa parti semplici</button>`;
   } else if (pronta) {
     const ultima = V.k === V.parti.length - 1, finita = fineParte(), inizio = V.p <= V.pi;
@@ -601,6 +659,7 @@ function disegna() {
     h += `<div class="riga2"><button class="btn ${V.play ? "" : "pieno"}" data-a="play" ${V.play ? "disabled" : ""}>${lbl}</button><button class="btn ${V.play ? "pieno" : ""}" data-a="pausa" ${V.play ? "" : "disabled"}>&#10074;&#10074; Pausa</button></div>`;
     h += `<div class="riga"><button class="btn med" data-a="partesucc" ${ultima ? "disabled" : ""} style="${finita && !ultima ? "background:#1B1B1B;color:#fff" : ""}">Parte dopo &rarr;</button><button class="txt" data-a="parteprec" ${V.k === 0 ? "disabled" : ""} style="flex:none;width:auto">&larr; Prima</button></div>`;
     h += `<div class="punti">` + V.parti.map((P, i) => `<button class="${i === V.k ? "on" : (i < V.k ? "fatto" : "")}" data-a="vaiparte" data-v="${i}">${i + 1}</button>`).join("") + `</div>`;
+    if (ultima && finita && V.fade >= 1) h += `<button class="btn pieno" data-a="scarica" style="background:#2F6F5E;border-color:#2F6F5E">&#11015; Scarica l'immagine finale</button>`;
     if (V.ai) {
       if (false) {}
       else if (V.ai.stato === "ok" && V.ai.pronto) h += `<button class="btn med" data-a="applica" style="font-size:17px">Parti dell'IA pronte: usale (riparte dall'inizio)</button>`;
@@ -673,6 +732,10 @@ async function carica(file) {
     let c = document.createElement("canvas"); c.width = w; c.height = h;
     const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(im, 0, 0, w, h);
     c = ritaglia(c, MAXGRANDE, 3);
+    if (Math.max(c.width, c.height) < 1200) { // immagini piccole: si ingrandiscono in modo morbido, così il tratto è più liscio
+      const k4 = Math.min(4, 1200 / Math.max(c.width, c.height)), o4 = document.createElement("canvas"); o4.width = Math.round(c.width * k4); o4.height = Math.round(c.height * k4);
+      const g4 = o4.getContext("2d"); g4.imageSmoothingQuality = "high"; g4.drawImage(c, 0, 0, o4.width, o4.height); c = o4;
+    }
     if (Math.max(c.width, c.height) > MAXGRANDE) { const k2 = MAXGRANDE / Math.max(c.width, c.height), o = document.createElement("canvas"); o.width = Math.round(c.width * k2); o.height = Math.round(c.height * k2); const og = o.getContext("2d"); og.imageSmoothingQuality = "high"; og.drawImage(c, 0, 0, o.width, o.height); c = o; }
     V.hi = c; V.W = c.width; V.H = c.height;
     const k3 = Math.min(1, MAXLATO / Math.max(c.width, c.height)), o3 = document.createElement("canvas"); o3.width = Math.round(c.width * k3); o3.height = Math.round(c.height * k3); const g3 = o3.getContext("2d"); g3.imageSmoothingQuality = "high"; g3.drawImage(c, 0, 0, o3.width, o3.height);
@@ -683,6 +746,17 @@ async function carica(file) {
   finally { URL.revokeObjectURL(url); }
 }
 
+function scarica() { // l'immagine finita, in alta qualità, come file PNG
+  const c = document.createElement("canvas"); c.width = V.W; c.height = V.H;
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, V.W, V.H);
+  if (V.tipoUsato === "colori") g.drawImage(V.hi, 0, 0, V.W, V.H);
+  g.drawImage(V.linH, 0, 0);
+  c.toBlob(b => {
+    const u = URL.createObjectURL(b), a = document.createElement("a");
+    a.href = u; a.download = "disegno-finito.png"; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 4000);
+  }, "image/png");
+}
 document.getElementById("f").onchange = e => { carica(e.target.files[0]); e.target.value = ""; };
 document.addEventListener("click", ev => {
   const el = ev.target.closest("[data-a]"); if (!el || el.disabled) return;
@@ -692,6 +766,7 @@ document.addEventListener("click", ev => {
     if (fineParte()) { impostaParte(V.k); }
     V.play = true; ultimo = 0; disegna(); requestAnimationFrame(ciclo);
   }
+  else if (a === "scarica") scarica();
   else if (a === "pausa") { V.play = false; disegna(); }
   else if (a === "indietro") vai(V.p - velocita() * 5);
   else if (a === "parteprec") vaiParte(V.k - 1);
