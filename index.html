@@ -71,6 +71,11 @@ button,label{font-family:inherit;color:inherit;cursor:pointer;-webkit-tap-highli
 label.sl{font-size:15px;color:#5C5C5C;display:flex;flex-direction:column;gap:6px}
 input[type=range]{width:100%;height:32px}
 input[type=file]{display:none}
+.chip{display:flex;align-items:center;gap:12px}
+.sw{display:inline-block;flex:none;width:30px;height:30px;border-radius:9px;border:2px solid #fff;box-shadow:0 0 0 1.5px #1B1B1B55}
+.sw.on{box-shadow:0 0 0 3px #1B1B1B}
+.sw.gr{width:48px;height:48px;border-radius:12px}
+.pal{display:flex;gap:8px;flex-wrap:wrap}
 .tempo{font-size:14px;color:#5C5C5C;display:flex;justify-content:space-between}
 </style>
 </head>
@@ -753,7 +758,12 @@ function disegna() {
     if (!cv) { vista.innerHTML = '<canvas id="cv"></canvas>'; cv = document.getElementById("cv"); }
     if (cv.width !== V.W || cv.height !== V.H) { cv.width = V.W; cv.height = V.H; }
     if (V.stato === "lavoro") { const g = cv.getContext("2d"); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = "#fff"; g.fillRect(0, 0, V.W, V.H); g.fillStyle = "#5C5C5C"; g.font = "40px system-ui"; g.textAlign = "center"; g.fillText("Preparo il disegno…", V.W / 2, V.H / 2); }
-    else if (pronta) mostra();
+    else if (pronta) { if (V.col) mostraCol(); else mostra(); }
+  }
+  if (pronta && V.col) {
+    lat.innerHTML = pannelloCol();
+    const cs = document.getElementById("csl"); if (cs) { cs.oninput = e => { V.col.play = false; vaiCol(+e.target.value / 1000 * V.col.passi[V.col.i].L); }; cs.onchange = () => disegna(); }
+    return;
   }
   let h = "";
   if (V.stato === "errore") h += `<div class="avviso">${esc(V.errore)}</div>`;
@@ -767,6 +777,7 @@ function disegna() {
     h += `<div class="riga2"><button class="btn ${V.play ? "" : "pieno"}" data-a="play" ${V.play ? "disabled" : ""}>${lbl}</button><button class="btn ${V.play ? "pieno" : ""}" data-a="pausa" ${V.play ? "" : "disabled"}>&#10074;&#10074; Pausa</button></div>`;
     h += `<div class="riga"><button class="btn med" data-a="partesucc" ${ultima ? "disabled" : ""} style="${finita && !ultima ? "background:#1B1B1B;color:#fff" : ""}">Parte dopo &rarr;</button><button class="txt" data-a="parteprec" ${V.k === 0 ? "disabled" : ""} style="flex:none;width:auto">&larr; Prima</button></div>`;
     h += `<div class="punti">` + V.parti.map((P, i) => `<button class="${i === V.k ? "on" : (i < V.k ? "fatto" : "")}" data-a="vaiparte" data-v="${i}">${i + 1}</button>`).join("") + `</div>`;
+    if (ultima && finita && V.fade >= 1 && V.tipoUsato === "colori") h += V.colLavoro ? `<div class="nota">Preparo i colori…</div>` : `<button class="btn pieno" data-a="colora">&#127912; Colora il disegno</button>`;
     if (ultima && finita && V.fade >= 1) h += `<button class="btn pieno" data-a="scarica" style="background:#2F6F5E;border-color:#2F6F5E">&#11015; Scarica l'immagine finale</button>`;
     if (V.ai) {
       if (false) {}
@@ -793,7 +804,7 @@ function disegna() {
 }
 
 function prepara(chiediIA) {
-  V.stato = "lavoro"; V.play = false; V.partiIA = null; V.ai = null; V.idImg++; clearInterval(timerAI); disegna();
+  V.stato = "lavoro"; V.play = false; V.col = null; V.colLavoro = false; V.partiIA = null; V.ai = null; V.idImg++; clearInterval(timerAI); disegna();
   setTimeout(() => {
     try {
       const A = calcolaLinee(), n = V.w * V.h, B = new Uint8Array(n);
@@ -854,6 +865,209 @@ async function carica(file) {
   finally { URL.revokeObjectURL(url); }
 }
 
+/* ---------- 8. modo colore: i colori a strati, dopo i tratti ---------- */
+function rgb2lab(r, g, b) {
+  const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  const R = f(r), G = f(g), B = f(b);
+  const X = (R * 0.4124 + G * 0.3576 + B * 0.1805) / 0.95047, Y = R * 0.2126 + G * 0.7152 + B * 0.0722, Z = (R * 0.0193 + G * 0.1192 + B * 0.9505) / 1.08883;
+  const t = v => v > 0.008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116;
+  const fx = t(X), fy = t(Y), fz = t(Z);
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+}
+function nomeColore(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  let h = 0;
+  if (d) { if (mx === r) h = ((g - b) / d + 6) % 6; else if (mx === g) h = (b - r) / d + 2; else h = (r - g) / d + 4; h *= 60; }
+  if (s < 0.13 || l < 0.07 || l > 0.95) { if (l < 0.16) return "Nero"; if (l < 0.36) return "Grigio scuro"; if (l < 0.66) return "Grigio"; if (l < 0.88) return "Grigio chiaro"; return "Bianco"; }
+  if (h >= 25 && h < 70 && s < 0.55 && l > 0.72) return "Avorio";
+  let base;
+  if (h < 15 || h >= 345) base = "Rosso"; else if (h < 40) base = "Arancione"; else if (h < 65) base = "Giallo"; else if (h < 165) base = "Verde"; else if (h < 200) base = "Turchese"; else if (h < 255) base = "Blu"; else if (h < 290) base = "Viola"; else base = "Rosa";
+  if ((base === "Arancione" || base === "Giallo") && l < 0.5) return l < 0.25 ? "Marrone scuro" : "Marrone";
+  if ((base === "Arancione" || base === "Giallo") && s < 0.45 && l > 0.55) return "Beige";
+  if (base === "Rosso" && s < 0.5 && l < 0.35) return "Rosso bruno";
+  if (base === "Rosso" && l > 0.5 && s < 0.6) return "Rosa";
+  if (base === "Blu" && l < 0.26) return "Blu notte";
+  return base + (l < 0.22 ? " scuro" : (l > 0.68 ? " chiaro" : ""));
+}
+function maggioranza(lab, w, h, K, r) { // ogni punto prende il colore più frequente attorno a sé: toglie i puntini
+  const out = new Uint8Array(w * h), cnt = new Int32Array(K);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    cnt.fill(0);
+    for (let dy = -r; dy <= r; dy++) { const yy = Math.min(h - 1, Math.max(0, y + dy)) * w; for (let dx = -r; dx <= r; dx++) cnt[lab[yy + Math.min(w - 1, Math.max(0, x + dx))]]++; }
+    let b = lab[y * w + x], bn = cnt[b]; for (let k = 0; k < K; k++) if (cnt[k] > bn) { bn = cnt[k]; b = k; }
+    out[y * w + x] = b;
+  }
+  return out;
+}
+function mappaColori(K) { // K colori principali (k-means in Lab) e a quale colore appartiene ogni punto
+  const w = V.w, h = V.h, n = w * h;
+  const sw = Math.min(1, 160 / Math.max(w, h)), cw = Math.max(1, Math.round(w * sw)), ch = Math.max(1, Math.round(h * sw));
+  const c = document.createElement("canvas"); c.width = cw; c.height = ch; const g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(V.orig, 0, 0, cw, ch);
+  const d = g.getImageData(0, 0, cw, ch).data, m = cw * ch, L = new Float32Array(m * 3);
+  for (let i = 0; i < m; i++) { const l = rgb2lab(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]); L[i * 3] = l[0]; L[i * 3 + 1] = l[1] * 2; L[i * 3 + 2] = l[2] * 2; }
+  let seed = 7; const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const C = new Float32Array(K * 3), minD = new Float32Array(m).fill(1e12);
+  const dist = (i, k) => { const a = L[i * 3] - C[k * 3], b = L[i * 3 + 1] - C[k * 3 + 1], c2 = L[i * 3 + 2] - C[k * 3 + 2]; return a * a + b * b + c2 * c2; };
+  for (let k = 0; k < K; k++) {
+    let pick = 0;
+    if (k === 0) pick = Math.floor(rnd() * m);
+    else { let sum = 0; for (let i = 0; i < m; i++) sum += minD[i]; let r = rnd() * sum; for (let i = 0; i < m; i++) { r -= minD[i]; if (r <= 0) { pick = i; break; } } }
+    C[k * 3] = L[pick * 3]; C[k * 3 + 1] = L[pick * 3 + 1]; C[k * 3 + 2] = L[pick * 3 + 2];
+    for (let i = 0; i < m; i++) { const dd = dist(i, k); if (dd < minD[i]) minD[i] = dd; }
+  }
+  const asg = new Uint8Array(m);
+  for (let it = 0; it < 14; it++) {
+    const S = new Float64Array(K * 3), N = new Int32Array(K);
+    for (let i = 0; i < m; i++) { let b = 0, bd = 1e12; for (let k = 0; k < K; k++) { const dd = dist(i, k); if (dd < bd) { bd = dd; b = k; } } asg[i] = b; N[b]++; S[b * 3] += L[i * 3]; S[b * 3 + 1] += L[i * 3 + 1]; S[b * 3 + 2] += L[i * 3 + 2]; }
+    for (let k = 0; k < K; k++) if (N[k]) { C[k * 3] = S[k * 3] / N[k]; C[k * 3 + 1] = S[k * 3 + 1] / N[k]; C[k * 3 + 2] = S[k * 3 + 2] / N[k]; }
+  }
+  // tutti i punti dell'immagine di lavoro
+  const g2 = V.orig.getContext ? V.orig.getContext("2d") : null;
+  const dd = g2.getImageData(0, 0, w, h).data, LW = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const l = rgb2lab(dd[i * 4], dd[i * 4 + 1], dd[i * 4 + 2]); LW[i * 3] = l[0]; LW[i * 3 + 1] = l[1] * 2; LW[i * 3 + 2] = l[2] * 2; }
+  return { C, K, LW, RGB: dd, n };
+}
+function assegnaColori(M, vivi) {
+  const { C, K, LW, n } = M, lab = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    let b = 0, bd = 1e12;
+    for (let k = 0; k < K; k++) { if (!vivi[k]) continue; const a = LW[i * 3] - C[k * 3], e = LW[i * 3 + 1] - C[k * 3 + 1], f = LW[i * 3 + 2] - C[k * 3 + 2], q = a * a + e * e + f * f; if (q < bd) { bd = q; b = k; } }
+    lab[i] = b;
+  }
+  return lab;
+}
+function trattiColore(lab, k, w, h, sp) { // righe di "colorazione" dentro la zona di quel colore, andata e ritorno
+  const runs = []; let r = 0;
+  for (let y = Math.round(sp / 2); y < h; y += sp, r++) {
+    const row = []; let x = 0;
+    while (x < w) { if (lab[y * w + x] !== k) { x++; continue; } const x0 = x; while (x < w && lab[y * w + x] === k) x++; row.push([x0, x - 1]); }
+    const mm = []; for (const s of row) { if (mm.length && s[0] - mm[mm.length - 1][1] <= sp * 0.6) mm[mm.length - 1][1] = s[1]; else mm.push(s.slice()); }
+    const ok = mm.filter(s => s[1] - s[0] >= 2); if (r % 2) ok.reverse();
+    for (const s of ok) runs.push(r % 2 ? [s[1], y, s[0], y] : [s[0], y, s[1], y]);
+  }
+  return runs;
+}
+function avviaColori() {
+  V.play = false; V.colLavoro = true; disegna();
+  setTimeout(() => {
+    try {
+      const w = V.w, h = V.h, n = w * h, K = 8, M = mappaColori(K);
+      let vivi = new Array(K).fill(true), lab = maggioranza(assegnaColori(M, vivi), w, h, K, 2);
+      for (let giro = 0; giro < 3; giro++) { // i colori che occupano pochissimo si uniscono ai vicini
+        const ar = new Array(K).fill(0); for (let i = 0; i < n; i++) ar[lab[i]]++;
+        let tolto = false; for (let k = 0; k < K; k++) if (vivi[k] && ar[k] < n * 0.012 && vivi.filter(Boolean).length > 3) { vivi[k] = false; tolto = true; }
+        if (!tolto) break; lab = maggioranza(assegnaColori(M, vivi), w, h, K, 2);
+      }
+      lab = maggioranza(lab, w, h, K, 1);
+      const ar = new Array(K).fill(0), sr = new Float64Array(K * 3), sl = new Float64Array(K); // colore medio vero di ogni zona
+      for (let i = 0; i < n; i++) { const k = lab[i]; ar[k]++; sr[k * 3] += M.RGB[i * 4]; sr[k * 3 + 1] += M.RGB[i * 4 + 1]; sr[k * 3 + 2] += M.RGB[i * 4 + 2]; sl[k] += M.LW[i * 3]; }
+      let lista = [];
+      for (let k = 0; k < K; k++) if (vivi[k] && ar[k]) {
+        const rgb = [0, 1, 2].map(j => Math.round(sr[k * 3 + j] / ar[k])), L = sl[k] / ar[k];
+        const carta = rgb.every(v => v > 235); // il bianco della carta non si colora
+        if (!carta) lista.push({ k, rgb, L, area: ar[k] });
+      }
+      const scuri = lista.filter(o => o.L < 80).sort((a, b) => b.area - a.area), chiari = lista.filter(o => o.L >= 80).sort((a, b) => b.area - a.area);
+      lista = scuri.concat(chiari);
+      const tot = lista.reduce((s, o) => s + o.area, 0) || 1, sp = Math.max(5, Math.round(w / 70)), W = V.W, H = V.H, S = V.S;
+      const mk = () => { const c = document.createElement("canvas"); c.width = W; c.height = H; return c; };
+      const usati = {}, passi = [];
+      lista.forEach((o, idx) => {
+        const base = nomeColore(o.rgb[0], o.rgb[1], o.rgb[2]); let nome = base; if (usati[base]) { usati[base]++; nome = base + " " + usati[base]; } else usati[base] = 1;
+        const c0 = document.createElement("canvas"); c0.width = w; c0.height = h; const g0 = c0.getContext("2d"), im = g0.createImageData(w, h), D = im.data;
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { // la zona, un poco allargata, così tra un colore e l'altro non restano righe bianche
+          const i = y * w + x; let on = lab[i] === o.k;
+          if (!on) { if (x > 0 && lab[i - 1] === o.k) on = true; else if (x < w - 1 && lab[i + 1] === o.k) on = true; else if (y > 0 && lab[i - w] === o.k) on = true; else if (y < h - 1 && lab[i + w] === o.k) on = true; }
+          if (on) { D[i * 4] = o.rgb[0]; D[i * 4 + 1] = o.rgb[1]; D[i * 4 + 2] = o.rgb[2]; D[i * 4 + 3] = 255; }
+        }
+        g0.putImageData(im, 0, 0);
+        const fill = mk(), gf = fill.getContext("2d"); gf.imageSmoothingEnabled = true; gf.imageSmoothingQuality = "high"; gf.drawImage(c0, 0, 0, W, H);
+        const runs = trattiColore(lab, o.k, w, h, sp), pre = [0]; for (const r of runs) pre.push(pre[pre.length - 1] + Math.abs(r[2] - r[0]));
+        const hex = "#" + o.rgb.map(v => v.toString(16).padStart(2, "0")).join("");
+        const frac = o.area / tot, prima = idx === 0, chiaro = o.L >= 80;
+        const cons = prima ? `Parti dalle zone più grandi con ${nome.toLowerCase()}. Stendi il colore leggero e uniforme, sempre nello stesso verso: potrai scurirlo dopo.`
+          : chiaro ? `Ora le zone chiare, con ${nome.toLowerCase()}. Dove puoi, lascia il bianco della carta e premi poco la matita.`
+          : `Aggiungi ${nome.toLowerCase()} solo nelle zone che vedi qui. Meglio poco colore e ripassare, che troppo subito.`;
+        passi.push({ nome, hex, rgb: o.rgb, cons, fill, runs, pre, L: pre[pre.length - 1] || 1, td: 8 + 24 * frac });
+      });
+      passi.push({ final: true, nome: "Luci e sfumature", cons: "Guarda l'originale: sfuma i passaggi tra un colore e l'altro e aggiungi i riflessi più chiari. Qui conta l'occhio, non c'è una regola.", runs: [], pre: [0], L: 1, td: 5 });
+      V.col = { passi, i: 0, p: 0, play: false, drawnP: 0, sp, strk: mk(), rev: mk(), prev: null };
+      V.colLavoro = false; impostaCol(0);
+    } catch (e) { V.colLavoro = false; V.col = null; V.stato = "errore"; V.errore = "Non riesco a preparare i colori: " + e.message; }
+    disegna();
+  }, 30);
+}
+function impostaCol(i) {
+  const C = V.col; C.i = Math.max(0, Math.min(C.passi.length - 1, i)); C.p = 0; C.drawnP = 0; C.play = false; C.prev = null;
+  C.strk.getContext("2d").clearRect(0, 0, V.W, V.H);
+}
+function puntoCol(P, p) {
+  const pre = P.pre; let j = 0; while (j < P.runs.length - 1 && pre[j + 1] < p) j++;
+  const r = P.runs[j]; if (!r) return null; const len = (pre[j + 1] - pre[j]) || 1, t = Math.max(0, Math.min(1, (p - pre[j]) / len));
+  return [r[0] + (r[2] - r[0]) * t, r[1]];
+}
+function aggCol(p) { // disegna nei "segni" le righe di colore fino a p
+  const C = V.col, P = C.passi[C.i]; if (P.final) return;
+  const g = C.strk.getContext("2d");
+  if (p < C.drawnP) { g.clearRect(0, 0, V.W, V.H); C.drawnP = 0; }
+  const S = V.S; g.setTransform(S, 0, 0, S, 0, 0); g.lineCap = "round"; g.lineWidth = C.sp * 1.7; g.strokeStyle = "#000";
+  for (let j = 0; j < P.runs.length && P.pre[j] < p; j++) {
+    if (P.pre[j + 1] <= C.drawnP) continue;
+    const r = P.runs[j], len = (P.pre[j + 1] - P.pre[j]) || 1, a = Math.max(0, (C.drawnP - P.pre[j]) / len), b = Math.min(1, (p - P.pre[j]) / len);
+    g.beginPath(); g.moveTo(r[0] + (r[2] - r[0]) * a, r[1]); g.lineTo(r[0] + (r[2] - r[0]) * b, r[1]); g.stroke();
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0); C.drawnP = p;
+}
+function mostraCol() {
+  const cv = document.getElementById("cv"); if (!cv || !V.col) return;
+  const C = V.col, P = C.passi[C.i], g = cv.getContext("2d"), W = V.W, H = V.H, S = V.S;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
+  if (V.sotto) { g.globalAlpha = 0.2; g.drawImage(V.hi, 0, 0, W, H); g.globalAlpha = 1; }
+  for (let j = 0; j < C.i; j++) if (!C.passi[j].final) g.drawImage(C.passi[j].fill, 0, 0);
+  if (P.final) { g.globalAlpha = C.p / P.L; g.drawImage(V.hi, 0, 0, W, H); g.globalAlpha = 1; }
+  else if (C.p <= 0) { // dove andrà questo colore, in arancione chiaro
+    if (!C.prev) { C.prev = document.createElement("canvas"); C.prev.width = W; C.prev.height = H; const q = C.prev.getContext("2d"); q.drawImage(P.fill, 0, 0); q.globalCompositeOperation = "source-in"; q.fillStyle = "#E8590C"; q.fillRect(0, 0, W, H); }
+    g.globalAlpha = 0.3; g.drawImage(C.prev, 0, 0); g.globalAlpha = 1;
+  } else if (C.p >= P.L - 0.001) g.drawImage(P.fill, 0, 0);
+  else { const r = C.rev.getContext("2d"); r.globalCompositeOperation = "source-over"; r.clearRect(0, 0, W, H); r.drawImage(C.strk, 0, 0); r.globalCompositeOperation = "source-in"; r.drawImage(P.fill, 0, 0); r.globalCompositeOperation = "source-over"; g.drawImage(C.rev, 0, 0); }
+  g.globalAlpha = P.final ? 0.45 + 0.4 * C.p / P.L : 0.45; g.drawImage(V.linH, 0, 0); g.globalAlpha = 1; // i tratti restano sopra, per orientarsi
+  if (!P.final && (C.play || (C.p > 0 && C.p < P.L))) {
+    const pt = puntoCol(P, C.p); if (pt) {
+      g.setTransform(S, 0, 0, S, 0, 0);
+      g.beginPath(); g.arc(pt[0], pt[1], Math.max(5, V.w / 140), 0, 7); g.fillStyle = "rgba(232,89,12,.25)"; g.fill();
+      g.beginPath(); g.arc(pt[0], pt[1], Math.max(2.5, V.w / 300), 0, 7); g.fillStyle = "#E8590C"; g.fill();
+      g.setTransform(1, 0, 0, 1, 0, 0);
+    }
+  }
+  const sl = document.getElementById("csl"); if (sl && document.activeElement !== sl) sl.value = Math.round(C.p / P.L * 1000);
+}
+function cicloCol(ts) {
+  const C = V.col; if (!C || !C.play) { ultimo = 0; return; }
+  const P = C.passi[C.i], dt = ultimo ? Math.min(0.1, (ts - ultimo) / 1000) : 0; ultimo = ts;
+  C.p = Math.min(P.L, C.p + P.L / P.td * V.vel * dt); aggCol(C.p);
+  if (C.p >= P.L) { C.play = false; mostraCol(); disegna(); return; }
+  mostraCol(); requestAnimationFrame(cicloCol);
+}
+function vaiCol(p) { const C = V.col, P = C.passi[C.i]; C.p = Math.max(0, Math.min(P.L, p)); aggCol(C.p); mostraCol(); }
+function pannelloCol() {
+  const C = V.col, n = C.passi.length, P = C.passi[C.i], fin = C.p >= P.L - 0.001, ini = C.p <= 0, ult = C.i === n - 1;
+  const sw = (Q, cl) => `<span class="sw ${cl || ""}" style="background:${Q.final ? "conic-gradient(#B3262E,#E8A33D,#F2EAD0,#3A66A8,#B3262E)" : Q.hex}"></span>`;
+  let h = `<div class="passo"><div class="n">COLORE ${C.i + 1} DI ${n}</div><div class="chip">${sw(P, "gr")}<div class="nome" style="margin:0">${esc(P.nome)}</div></div><div class="cons" style="margin-top:6px">${esc(P.cons)}</div></div>`;
+  h += `<div class="pal">` + C.passi.map((Q, i) => `<span class="sw ${i === C.i ? "on" : ""}" style="background:${Q.final ? "conic-gradient(#B3262E,#E8A33D,#F2EAD0,#3A66A8,#B3262E)" : Q.hex}"></span>`).join("") + `</div>`;
+  const lbl = fin ? "&#8635; Rivedi" : (ini ? "&#9654; Avvia" : "&#9654; Continua");
+  h += `<div class="riga2"><button class="btn ${C.play ? "" : "pieno"}" data-a="c-play" ${C.play ? "disabled" : ""}>${lbl}</button><button class="btn ${C.play ? "pieno" : ""}" data-a="c-pausa" ${C.play ? "" : "disabled"}>&#10074;&#10074; Pausa</button></div>`;
+  h += `<div class="riga"><button class="btn med" data-a="c-succ" ${ult ? "disabled" : ""} style="${fin && !ult ? "background:#1B1B1B;color:#fff" : ""}">Colore dopo &rarr;</button><button class="txt" data-a="c-prec" ${C.i === 0 ? "disabled" : ""} style="flex:none;width:auto">&larr; Prima</button></div>`;
+  h += `<div class="punti">` + C.passi.map((Q, i) => `<button class="${i === C.i ? "on" : (i < C.i ? "fatto" : "")}" data-a="c-vai" data-v="${i}">${i + 1}</button>`).join("") + `</div>`;
+  if (ult && fin) h += `<button class="btn pieno" data-a="scarica" style="background:#2F6F5E;border-color:#2F6F5E">&#11015; Scarica l'immagine finale</button>`;
+  h += `<button class="txt" data-a="c-esci" style="align-self:flex-start">&larr; Torna ai tratti</button>`;
+  h += `<div class="opzioni"><div class="pills">` + [[0.5, "Lento"], [1, "Normale"], [2, "Veloce"]].map(([v, nn]) => `<button class="pill ${V.vel === v ? "on" : ""}" data-a="vel" data-v="${v}">${nn}</button>`).join("") + `</div>`;
+  h += `<div><input type="range" id="csl" min="0" max="1000" value="${Math.round(C.p / P.L * 1000)}"></div>`;
+  h += `<div class="pills"><button class="pill" data-a="c-indietro">&#8634; 5 s</button><button class="pill" data-a="c-fine">Tutta la parte</button><button class="pill ${V.sotto ? "on" : ""}" data-a="sotto">Immagine sotto</button></div></div>`;
+  return h;
+}
+
 function scarica() { // l'immagine finita, in alta qualità, come file PNG
   const c = document.createElement("canvas"); c.width = V.W; c.height = V.H;
   const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, V.W, V.H);
@@ -875,6 +1089,15 @@ document.addEventListener("click", ev => {
     V.play = true; ultimo = 0; disegna(); requestAnimationFrame(ciclo);
   }
   else if (a === "scarica") scarica();
+  else if (a === "colora") avviaColori();
+  else if (a === "c-play") { const C = V.col; if (C.play) return; if (C.p >= C.passi[C.i].L - 0.001) impostaCol(C.i); C.play = true; ultimo = 0; disegna(); requestAnimationFrame(cicloCol); }
+  else if (a === "c-pausa") { V.col.play = false; disegna(); }
+  else if (a === "c-succ") { impostaCol(V.col.i + 1); disegna(); }
+  else if (a === "c-prec") { impostaCol(V.col.i - 1); disegna(); }
+  else if (a === "c-vai") { impostaCol(+el.dataset.v); disegna(); }
+  else if (a === "c-fine") { V.col.play = false; vaiCol(V.col.passi[V.col.i].L); disegna(); }
+  else if (a === "c-indietro") { const C = V.col, P = C.passi[C.i]; vaiCol(C.p - P.L / P.td * V.vel * 5); }
+  else if (a === "c-esci") { V.col = null; vaiParte(V.parti.length - 1); vai(V.pf); disegna(); }
   else if (a === "pausa") { V.play = false; disegna(); }
   else if (a === "indietro") vai(V.p - velocita() * 5);
   else if (a === "parteprec") vaiParte(V.k - 1);
@@ -884,7 +1107,7 @@ document.addEventListener("click", ev => {
   else if (a === "vel") { V.vel = +el.dataset.v; disegna(); }
   else if (a === "sotto") { V.sotto = !V.sotto; disegna(); }
   else if (a === "adulti") adApri();
-  else if (a === "home") { V.idImg++; clearInterval(timerAI); V.play = false; V.img = false; V.stato = "vuota"; V.parti = []; V.ai = null; disegna(); }
+  else if (a === "home") { V.col = null; V.colLavoro = false; V.idImg++; clearInterval(timerAI); V.play = false; V.img = false; V.stato = "vuota"; V.parti = []; V.ai = null; disegna(); }
   else if (a === "tipo") { V.tipo = el.dataset.v; prepara(true); }
   else if (a === "applica") { nuovoOrdine(true); disegna(); }
   else if (a === "riprova") chiediParti();
@@ -892,7 +1115,7 @@ document.addEventListener("click", ev => {
 });
 disegna();
 if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
-window.__V = () => V; window.__vai = vai; window.__parte = vaiParte; window.__tavola = tavolaGruppi;
+window.__colora = avviaColori; window.__V = () => V; window.__vai = vai; window.__parte = vaiParte; window.__tavola = tavolaGruppi;
 </script>
 </body>
 </html>
