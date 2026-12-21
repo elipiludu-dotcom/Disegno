@@ -472,7 +472,7 @@ function mostra() {
   g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
   if (V.ai && V.ai.stato === "attesa") { // l'IA sta riconoscendo le parti: si mostra solo il disegno, in grigio
     g.globalAlpha = 0.45; g.drawImage(V.linH, 0, 0); g.globalAlpha = 1;
-    g.fillStyle = "#1B1B1B"; g.font = "bold " + Math.round(W / 28) + "px system-ui"; g.textAlign = "center"; g.fillText("Sto riconoscendo le parti del disegno…", W / 2, H - Math.round(W / 24));
+    g.fillStyle = "#1B1B1B"; g.font = "bold " + Math.round(W / 28) + "px system-ui"; g.textAlign = "center"; g.fillText(V.ai.fermo ? "Riconoscimento non riuscito" : "Sto riconoscendo le parti del disegno…", W / 2, H - Math.round(W / 24));
     return;
   }
   if (V.sotto) { g.globalAlpha = 0.2; g.drawImage(V.hi, 0, 0, W, H); g.globalAlpha = 1; }
@@ -687,7 +687,7 @@ function leggiControllo(testo, n) {
 }
 async function chiamaIA(prompt, canvas, ctrl) {
   const img = canvas.toDataURL("image/jpeg", 0.88).split(",")[1];
-  const r = await fetch(urlProxy(), { method: "POST", body: JSON.stringify({ prompt, image: img, mime: "image/jpeg" }), signal: ctrl.signal });
+  const r = await fetch(urlProxy(), { method: "POST", body: JSON.stringify({ prompt, image: img, mime: "image/jpeg" }), signal: ctrl ? ctrl.signal : undefined });
   const j = await r.json();
   if (!j.ok) throw Object.assign(new Error(j.error || "errore"), { codice: j.code || "SRV" });
   return j;
@@ -696,43 +696,58 @@ let timerAI = null;
 function messaggioErrore(e) {
   if (e.codice === "QUOTA" || e.codice === "LIMITE") return "Il servizio gratuito è al limite per ora.";
   if (e.codice) return "Il servizio ha risposto con un errore: " + e.message;
-  if (e.name === "AbortError") return "Il servizio ci mette troppo.";
+  if (e.name === "AbortError") return "Il servizio non ha risposto.";
   if (e instanceof SyntaxError) return "Non sono riuscito a leggere la risposta dell'IA.";
   return "Non riesco a raggiungere il servizio (" + e.message + ").";
+}
+const pausa = ms => new Promise(r => setTimeout(r, ms));
+async function conRiprova(id, prova, tentativi) { // riprova da sola se il servizio non risponde o risponde male: non si arrende e non ha un tempo massimo
+  let errore;
+  for (let k = 1; k <= tentativi; k++) {
+    if (id !== V.idImg) return null;
+    if (V.ai) V.ai.tentativo = k;
+    try { return await prova(); }
+    catch (e) { errore = e; if (e.codice === "QUOTA" || e.codice === "LIMITE" || e.rifiutata !== undefined) throw e; await pausa(3000); }
+  }
+  throw errore;
 }
 async function chiediParti() {
   const url = urlProxy(), id = V.idImg;
   if (!url) { V.ai = { stato: "no", msg: "Il servizio IA non è configurato (lo imposta un adulto dal pulsante Adulti nella Home): le parti sono divise in modo semplice." }; return disegna(); }
   if (!V.gruppi) return;
-  V.ai = { stato: "attesa", msg: "", fase: 1 }; V.partiIA = null; disegna();
+  V.ai = { stato: "attesa", msg: "", fase: 1, tentativo: 1 }; V.partiIA = null; disegna();
   const t0 = Date.now(); clearInterval(timerAI);
-  timerAI = setInterval(() => { const e = document.getElementById("aisec"); if (e) e.textContent = Math.round((Date.now() - t0) / 1000) + " s"; }, 500);
-  const ctrl = new AbortController(), to = setTimeout(() => ctrl.abort(), 280000);
+  timerAI = setInterval(() => { const e = document.getElementById("aisec"); if (e) e.textContent = Math.round((Date.now() - t0) / 1000) + " s" + (V.ai && V.ai.tentativo > 1 ? " · tentativo " + V.ai.tentativo : ""); }, 500);
   try {
     // fase 1: l'IA ordina i gruppi di tratti in passi
-    const j = await chiamaIA(promptGruppi(V.gruppi.N), tavolaGruppi(), ctrl);
-    if (id !== V.idImg) return;
+    const r1 = await conRiprova(id, async () => {
+      const j = await chiamaIA(promptGruppi(V.gruppi.N), tavolaGruppi(), null);
+      const ris = leggiRisposta(j.text, V.gruppi.N);
+      if (ris.rifiutata !== undefined) throw Object.assign(new Error("rifiutata"), { rifiutata: ris.rifiutata });
+      return { j, ris };
+    }, 5);
+    if (!r1 || id !== V.idImg) return;
+    const { j, ris } = r1;
     V.grezzo = j.text || "";
-    const ris = leggiRisposta(j.text, V.gruppi.N);
-    if (ris.rifiutata !== undefined) V.ai = { stato: "errore", msg: "L'IA non usa questa immagine" + (ris.rifiutata ? ": " + ris.rifiutata : ".") };
-    else {
-      V.partiIA = ris.passi; V.play = false;
-      preparaPercorsi(ordina(V.tr, V.partiIA)); impostaParte(0);
-      V.ai = { stato: "attesa", msg: "", fase: 2, modello: j.modello || "" }; disegna();
-      // fase 2: l'IA guarda i tratti di ogni passo e riscrive nome e consiglio
-      try {
-        const fogli = tavolaPassi(), j2 = await chiamaIA(promptControllo(V.passiSheet.length), fogli, ctrl);
-        if (id !== V.idImg) return;
-        const nuovi = leggiControllo(j2.text, V.passiSheet.length);
-        if (nuovi) nuovi.forEach((x, idx) => { if (x) { const p = V.parti[V.passiSheet[idx]]; p.nome = x.nome; p.consiglio = x.consiglio; p.cont = x.cont; } });
-        V.ai = { stato: "ok", msg: "", modello: j.modello || "", controllato: !!nuovi };
-      } catch (e2) { if (id !== V.idImg) return; V.ai = { stato: "ok", msg: "", modello: j.modello || "", controllato: false }; }
-    }
+    V.partiIA = ris.passi; V.play = false;
+    preparaPercorsi(ordina(V.tr, V.partiIA)); impostaParte(0);
+    V.ai = { stato: "attesa", msg: "", fase: 2, modello: j.modello || "", tentativo: 1 }; disegna();
+    // fase 2: l'IA guarda i tratti di ogni passo e riscrive nome e consiglio
+    try {
+      const nuovi = await conRiprova(id, async () => {
+        const fogli = tavolaPassi(), j2 = await chiamaIA(promptControllo(V.passiSheet.length), fogli, null);
+        const n = leggiControllo(j2.text, V.passiSheet.length); if (!n) throw new Error("risposta non leggibile"); return n;
+      }, 3);
+      if (!nuovi || id !== V.idImg) return;
+      nuovi.forEach((x, idx) => { if (x) { const p = V.parti[V.passiSheet[idx]]; p.nome = x.nome; p.consiglio = x.consiglio; p.cont = x.cont; } });
+      V.ai = { stato: "ok", msg: "", modello: j.modello || "", controllato: true };
+    } catch (e2) { if (id !== V.idImg) return; V.ai = { stato: "ok", msg: "", modello: j.modello || "", controllato: false }; }
   } catch (e) {
     if (id !== V.idImg) return;
-    V.ai = { stato: "errore", msg: messaggioErrore(e) + " Le parti sono divise in modo semplice." };
-    if (V.partiIA) { V.partiIA = null; preparaPercorsi(ordina(V.tr, null)); impostaParte(0); }
-  } finally { clearTimeout(to); clearInterval(timerAI); }
+    // niente parti semplici: la guida resta ferma finché l'IA non ha riconosciuto le parti
+    const msg = e.rifiutata !== undefined ? "L'IA non usa questa immagine" + (e.rifiutata ? ": " + e.rifiutata : ".") : messaggioErrore(e) + " Ho riprovato più volte.";
+    V.ai = { stato: "attesa", fermo: true, msg };
+  } finally { clearInterval(timerAI); }
   disegna();
 }
 function nuovoOrdine(forza) {
@@ -768,8 +783,10 @@ function disegna() {
   let h = "";
   if (V.stato === "errore") h += `<div class="avviso">${esc(V.errore)}</div>`;
   if (pronta && V.ai && V.ai.stato === "attesa") {
-    h += `<div class="passo"><div class="nome">Un momento…</div><div class="cons">${V.ai.fase === 2 ? "Fase 2 di 2: l'IA controlla che i testi corrispondano ai tratti di ogni parte." : "Fase 1 di 2: l'IA sta riconoscendo le parti del disegno."} Ci vuole qualche minuto: la guida parte appena ha finito.</div><div class="cont" style="font-size:18px;margin-top:10px"><span id="aisec">0 s</span> <span>(può servire qualche minuto)</span></div></div>`;
-    h += `<button class="txt" data-a="salta" style="align-self:flex-start">Non aspettare: usa parti semplici</button>`;
+    if (V.ai.fermo) h += `<div class="passo"><div class="nome">Non ci sono riuscito</div><div class="cons">${esc(V.ai.msg)}</div></div><button class="btn pieno" data-a="riprova">Riprova</button>`;
+    else {
+      h += `<div class="passo"><div class="nome">Un momento…</div><div class="cons">${V.ai.fase === 2 ? "Fase 2 di 2: l'IA controlla che i testi corrispondano ai tratti di ogni parte." : "Fase 1 di 2: l'IA sta riconoscendo le parti del disegno."} Ci vuole qualche minuto: la guida parte appena ha finito, anche se serve un po' più del solito. Se il servizio non risponde, riprovo da solo.</div><div class="cont" style="font-size:18px;margin-top:10px"><span id="aisec">0 s</span></div></div>`;
+    }
   } else if (pronta) {
     const ultima = V.k === V.parti.length - 1, finita = fineParte(), inizio = V.p <= V.pi;
     h += `<div class="passo"><div class="n" id="capn"></div><div class="nome" id="capt"></div><div class="cons" id="capc"></div><div class="cont" id="capk"></div></div>`;
